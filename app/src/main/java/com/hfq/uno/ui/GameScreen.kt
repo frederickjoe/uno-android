@@ -46,13 +46,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +81,55 @@ private object TableShape : Shape {
         density: Density,
     ): Outline {
         val path = Path().apply { addOval(Rect(0f, 0f, size.width, size.height)) }
+        return Outline.Generic(path)
+    }
+}
+
+/** 圆润的五角星，用于胜场 badge。 */
+private object StarShape : Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val outer = minOf(size.width, size.height) / 2f
+        val inner = outer * 0.55f
+        val points = (0 until 10).map { i ->
+            val radius = if (i % 2 == 0) outer else inner
+            val angle = Math.toRadians(-90.0 + i * 36.0)
+            Offset(
+                x = cx + (radius * cos(angle)).toFloat(),
+                y = cy + (radius * sin(angle)).toFloat(),
+            )
+        }
+        // 在每个顶点两侧各取一点，用二次贝塞尔把尖角磨圆。
+        val cut = 0.28f
+        fun enter(i: Int): Offset {
+            val cur = points[i]
+            val prev = points[(i + points.size - 1) % points.size]
+            return Offset(cur.x + (prev.x - cur.x) * cut, cur.y + (prev.y - cur.y) * cut)
+        }
+        fun exit(i: Int): Offset {
+            val cur = points[i]
+            val next = points[(i + 1) % points.size]
+            return Offset(cur.x + (next.x - cur.x) * cut, cur.y + (next.y - cur.y) * cut)
+        }
+        val path = Path()
+        val firstExit = exit(0)
+        path.moveTo(firstExit.x, firstExit.y)
+        for (i in 1 until points.size) {
+            val enter = enter(i)
+            path.lineTo(enter.x, enter.y)
+            val vertex = points[i]
+            val exit = exit(i)
+            path.quadraticBezierTo(vertex.x, vertex.y, exit.x, exit.y)
+        }
+        val firstEnter = enter(0)
+        path.lineTo(firstEnter.x, firstEnter.y)
+        path.quadraticBezierTo(points[0].x, points[0].y, firstExit.x, firstExit.y)
+        path.close()
         return Outline.Generic(path)
     }
 }
@@ -621,79 +673,114 @@ private fun PlayerChip(
         player.isTurn -> UnoColors.Gold
         else -> Color(0x22FFFFFF)
     }
-    Box(
-        modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (catchable) UnoColors.Danger.copy(alpha = 0.45f) else Color.Transparent,
-            )
-            .border(
-                if (catchable || player.isTurn) 2.dp else 1.dp,
-                ring,
-                RoundedCornerShape(14.dp),
-            )
-            .clickable(enabled = catchable, onClick = onCatchUno),
-    ) {
-        Column(
+    Box(modifier) {
+        Box(
             Modifier
                 .fillMaxWidth()
-                .padding(
-                    horizontal = if (compact) 4.dp else 7.dp,
-                    vertical = if (compact) 4.dp else 6.dp,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (catchable) UnoColors.Danger.copy(alpha = 0.45f) else Color.Transparent,
+                )
+                .border(
+                    if (catchable || player.isTurn) 2.dp else 1.dp,
+                    ring,
+                    RoundedCornerShape(14.dp),
+                )
+                .clickable(enabled = catchable, onClick = onCatchUno),
         ) {
-            Text(text = player.avatar, fontSize = if (compact) 19.sp else 24.sp)
-            Text(
-                text = player.name,
-                color = UnoColors.TextPrimary,
-                fontSize = if (compact) 9.sp else 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            CardCountStack(
-                count = player.cardCount,
-                compact = compact,
-                highlight = player.cardCount == 1,
-                modifier = Modifier
+            Column(
+                Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp),
-            )
-            if (player.roundWins > 0) {
+                    .padding(
+                        horizontal = if (compact) 4.dp else 7.dp,
+                        vertical = if (compact) 4.dp else 6.dp,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(text = player.avatar, fontSize = if (compact) 19.sp else 24.sp)
                 Text(
-                    text = stringResource(R.string.game_round_wins_short, player.roundWins),
-                    color = UnoColors.TextSecondary.copy(alpha = 0.8f),
-                    fontSize = 8.sp,
+                    text = player.name,
+                    color = UnoColors.TextPrimary,
+                    fontSize = if (compact) 9.sp else 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                CardCountStack(
+                    count = player.cardCount,
+                    compact = compact,
+                    highlight = player.cardCount == 1,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                )
+                if (!player.connected) {
+                    Text(
+                        text = stringResource(R.string.common_offline),
+                        color = UnoColors.Danger.copy(alpha = 0.85f),
+                        fontSize = 8.sp,
+                    )
+                }
             }
-            if (!player.connected) {
-                Text(
-                    text = stringResource(R.string.common_offline),
-                    color = UnoColors.Danger.copy(alpha = 0.85f),
-                    fontSize = 8.sp,
-                )
+
+            if (catchable) {
+                // 剩一张且没喊 UNO：整块头像框变红，盖上半透明 UNO 水印，整块可点抢喊。
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Text(
+                        text = "UNO",
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = if (compact) 15.sp else 19.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier.padding(top = if (compact) 2.dp else 3.dp),
+                    )
+                }
             }
         }
 
-        if (catchable) {
-            // 剩一张且没喊 UNO：整块头像框变红，盖上半透明 UNO 水印，整块可点抢喊。
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .clip(RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Text(
-                    text = "UNO",
-                    color = Color.White.copy(alpha = 0.55f),
-                    fontSize = if (compact) 15.sp else 19.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp,
-                    modifier = Modifier.padding(top = if (compact) 2.dp else 3.dp),
-                )
-            }
+        // 获胜数做成右上角的小金牌，画在框外沿，不参与头像框的高度计算。
+        if (player.roundWins > 0) {
+            WinsBadge(
+                wins = player.roundWins,
+                compact = compact,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 5.dp, y = (-6).dp),
+            )
         }
+    }
+}
+
+@Composable
+private fun WinsBadge(wins: Int, compact: Boolean, modifier: Modifier = Modifier) {
+    // 五角星金牌 badge：白色胜场数居中，和头像框的高度完全解耦。
+    Box(
+        modifier = modifier
+            .size(if (compact) 20.dp else 22.dp)
+            .clip(StarShape)
+            .background(
+                Brush.radialGradient(
+                    listOf(Color(0xFFFFF0BE), UnoColors.Gold, Color(0xFFD99A00)),
+                ),
+            )
+            .border(1.dp, Color(0xFF8A6200), StarShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = wins.toString(),
+            color = Color.White,
+            fontSize = if (compact) 7.sp else 8.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1,
+            style = TextStyle(
+                shadow = Shadow(Color(0xCC3A2800), Offset(0.5f, 1f), 2f),
+            ),
+        )
     }
 }
 
