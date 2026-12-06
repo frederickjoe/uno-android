@@ -1,0 +1,663 @@
+package com.hfq.uno
+
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.hfq.uno.engine.BotAction
+import com.hfq.uno.engine.Difficulty
+import com.hfq.uno.engine.PlayError
+import com.hfq.uno.engine.RoundPhase
+import com.hfq.uno.engine.UnoBot
+import com.hfq.uno.engine.UnoColor
+import com.hfq.uno.engine.UnoConfig
+import com.hfq.uno.engine.UnoEngine
+import com.hfq.uno.engine.UnoEvent
+import com.hfq.uno.i18n.PlayerNames
+import com.hfq.uno.i18n.tr
+import com.hfq.uno.net.Mp
+import com.hfq.uno.net.MpHostBridge
+import com.hfq.uno.net.RemoteHuman
+import com.hfq.uno.ui.CardFlightTiming
+import com.hfq.uno.ui.CardFlightUi
+import com.hfq.uno.ui.GameUi
+import com.hfq.uno.ui.PlayerUi
+import com.hfq.uno.ui.Screen
+import com.hfq.uno.ui.flightsFromEvents
+import com.hfq.uno.ui.formatEvent
+import com.hfq.uno.ui.gameUiFromSnapshot
+import com.hfq.uno.ui.playErrorText
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * 单机/房主权威 VM：本地跑完整引擎、机器人、UNO 抢喊窗口和 +4 挑战计时；
+ * 联机时把每个客人的脱敏快照广播出去，远程动作从这里落账。
+ */
+class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
+    var ui by mutableStateOf(GameUi())
+        private set
+
+    private var engine: UnoEngine? = null
+    private var bot: UnoBot? = null
+    private var mpMode = false
+    private var remoteHumanSeats = emptySet<Int>()
+
+    private var driveJob: Job? = null
+    private var animationJob: Job? = null
+    private var animationBusy = false
+    private var currentFlight: CardFlightUi? = null
+    private var flightIdSeq = 0L
+    private var toastJob: Job? = null
+    private var toastText: String? = null
+
+    private val unoSafeJobs = HashMap<Int, Job>()
+    private val catchQueuedSeats = HashSet<Pair<Int, Int>>()
+    private val botCallJobs = HashMap<Int, Job>()
+    private val catchJobs = HashMap<Int, Job>()
+    private var challengeTimerJob: Job? = null
+    private var challengeTimerId = -1
+
+    /** 跨局保留的完整日志，供牌桌左上角的日志面板展开查看。 */
+    private val sessionLog = ArrayDeque<String>()
+    private var syncedLogRound = -1
+    private var syncedLogCount = 0
+
+    fun startGame(name: String, avatar: String, playerCount: Int, difficulty: Difficulty) {
+        resetRuntime()
+        mpMode = false
+        remoteHumanSeats = emptySet()
+        val config = UnoConfig(
+            playerCount = playerCount.coerceIn(2, 12),
+            startingHand = 7,
+            difficulty = difficulty,
+        )
+        val e = UnoEngine(config)
+        e.players[0].name = name.ifBlank { PlayerNames.random() }
+        e.players[0].avatar = avatar.ifBlank { "🙂" }
+        e.players[0].isHuman = true
+        val names = PlayerNames.botPool().filter { it != e.players[0].name }
+        val avatars = PlayerNames.botAvatars()
+        for (i in 1 until e.players.size) {
+            e.players[i].isHuman = false
+            e.players[i].name = names.getOrElse(i - 1) { tr(R.string.bot_name, i) }
+            e.players[i].avatar = avatars[(i - 1) % avatars.size]
+        }
+        engine = e
+        bot = UnoBot(difficulty)
+        e.startRound()
+        refresh()
+        drive()
+    }
+
+    override fun startMpGame(config: UnoConfig, humans: List<RemoteHuman>) {
+        resetRuntime()
+        mpMode = true
+        remoteHumanSeats = humans.map { it.seat }.toSet()
+        Mp.get(getApplication()).hostBridge = this
+        val e = UnoEngine(config)
+        val prefs = getApplication<Application>().getSharedPreferences("uno_lobby", Context.MODE_PRIVATE)
+        val hostName = PlayerNames.resolveSaved(prefs.getString("nickname", ""))
+        val hostAvatar = prefs.getString("avatar", "").orEmpty().ifBlank { "🙂" }
+        e.players[0].name = hostName
+        e.players[0].avatar = hostAvatar
+        e.players[0].isHuman = true
+        humans.forEach { h ->
+            e.players.getOrNull(h.seat)?.let { p ->
+                p.name = h.name
+                p.avatar = h.avatar
+                p.isHuman = true
+            }
+        }
+        val humansTotal = humans.size + 1
+        val avatars = PlayerNames.botAvatars()
+        // 机器人也用名字池，避免出现「机器人 11」这种占位名。
+        val usedNames = e.players.filter { it.isHuman }.map { it.name }.toMutableSet()
+        val botNames = PlayerNames.botPool().filter { usedNames.add(it) }.toMutableList()
+        for (i in humansTotal until e.players.size) {
+            val botNumber = i - humansTotal + 1
+            e.players[i].isHuman = false
+            e.players[i].name = botNames.removeFirstOrNull() ?: tr(R.string.bot_name, botNumber)
+            e.players[i].avatar = avatars[(botNumber - 1) % avatars.size]
+        }
+        engine = e
+        bot = UnoBot(config.difficulty)
+        e.startRound()
+        refresh()
+        drive()
+    }
+
+    fun registerAsHostBridge() {
+        Mp.get(getApplication()).hostBridge = this
+    }
+
+    private fun resetRuntime() {
+        driveJob?.cancel()
+        driveJob = null
+        animationJob?.cancel()
+        animationJob = null
+        animationBusy = false
+        currentFlight = null
+        toastJob?.cancel()
+        toastJob = null
+        toastText = null
+        unoSafeJobs.values.forEach { it.cancel() }
+        unoSafeJobs.clear()
+        botCallJobs.values.forEach { it.cancel() }
+        botCallJobs.clear()
+        catchJobs.values.forEach { it.cancel() }
+        catchJobs.clear()
+        challengeTimerJob?.cancel()
+        challengeTimerJob = null
+        challengeTimerId = -1
+        sessionLog.clear()
+        syncedLogRound = -1
+        syncedLogCount = 0
+    }
+
+    // ---------- 本地玩家操作 ----------
+
+    fun playCard(index: Int, color: UnoColor? = null) {
+        if (animationBusy) return
+        val e = engine ?: return
+        val before = e.events.size
+        val result = e.playCard(0, index, color)
+        if (!result.ok) {
+            showError(result.error)
+            return
+        }
+        afterMutation(before)
+    }
+
+    fun drawCard() {
+        if (animationBusy) return
+        val e = engine ?: return
+        val before = e.events.size
+        val result = e.drawCard(0)
+        if (!result.ok) {
+            showError(result.error)
+            return
+        }
+        afterMutation(before)
+    }
+
+    fun pass() {
+        if (animationBusy) return
+        val e = engine ?: return
+        val before = e.events.size
+        val result = e.passAfterDraw(0)
+        if (!result.ok) {
+            showError(result.error)
+            return
+        }
+        afterMutation(before)
+    }
+
+    /**
+     * 自己的 UNO 按钮在飞行动画期间也保持可点，点击立即生效：
+     * 喊 UNO 只改引擎状态、不产生飞牌，所以不需要等动画结束。
+     */
+    fun callUno() {
+        val e = engine ?: return
+        if (e.players.getOrNull(0)?.needsUnoCall != true) return
+        val result = e.declareUno(0)
+        if (!result.ok) {
+            showError(result.error)
+            return
+        }
+        // 只刷新状态，不打断正在播放的飞牌动画。
+        refresh()
+    }
+
+    /** 抢喊同样不要求动画已经结束，点击排队到动画结束后生效。 */
+    fun catchUno(targetSeat: Int) {
+        val e = engine ?: return
+        if (!animationBusy) {
+            catchUnoNow(e, 0, targetSeat)
+        } else {
+            queueCatch(0, targetSeat)
+        }
+    }
+
+    private fun queueCatch(catcherSeat: Int, targetSeat: Int) {
+        val key = catcherSeat to targetSeat
+        if (catchQueuedSeats.contains(key)) return
+        val e = engine ?: return
+        catchQueuedSeats += key
+        viewModelScope.launch {
+            awaitIdle()
+            catchQueuedSeats -= key
+            catchUnoNow(e, catcherSeat, targetSeat)
+        }
+    }
+
+    private fun catchUnoNow(e: UnoEngine, catcherSeat: Int, targetSeat: Int) {
+        if (e.players.getOrNull(targetSeat)?.needsUnoCall != true) return
+        if (e.challenge != null) return
+        val before = e.events.size
+        val result = e.catchUno(catcherSeat, targetSeat)
+        if (!result.ok) {
+            if (catcherSeat == 0) showError(result.error)
+            return
+        }
+        afterMutation(before)
+    }
+
+    fun respondChallenge(challengeIt: Boolean) {
+        if (animationBusy) return
+        val e = engine ?: return
+        val before = e.events.size
+        val result = e.respondChallenge(0, challengeIt)
+        if (!result.ok) {
+            showError(result.error)
+            return
+        }
+        afterMutation(before)
+    }
+
+    fun nextRound() {
+        if (animationBusy) return
+        val e = engine ?: return
+        if (e.phase != RoundPhase.ROUND_OVER) return
+        e.startRound()
+        refresh()
+        drive()
+    }
+
+    fun leaveToLobby() {
+        resetRuntime()
+        if (mpMode) {
+            mpMode = false
+            Mp.get(getApplication()).hostLeave()
+        }
+        engine = null
+        remoteHumanSeats = emptySet()
+        ui = GameUi()
+    }
+
+    // 仅 debug 包通过广播调用，真机检查 UNO 按钮与 +4 挑战弹窗。
+    fun debugGiveOneCard(seat: Int) {
+        if (engine?.debugGiveOneCard(seat) == true) {
+            refresh()
+            drive()
+        }
+    }
+
+    fun debugForceChallenge() {
+        if (engine?.debugForceDrawFourChallenge(0) == true) {
+            refresh()
+            drive()
+        }
+    }
+
+    fun debugForcePenalty() {
+        if (engine?.debugForcePenalty() == true) {
+            refresh()
+        }
+    }
+
+    fun debugGiveWildCards() {
+        if (engine?.debugGiveWildCards(0) == true) {
+            refresh()
+        }
+    }
+
+    fun debugFinishRound() {
+        if (engine?.debugFinishRound(0) == true) {
+            refresh()
+            drive()
+        }
+    }
+
+    private fun showError(error: PlayError) {
+        val text = playErrorText(error).ifBlank { return }
+        toastText = text
+        toastJob?.cancel()
+        toastJob = viewModelScope.launch {
+            delay(2600)
+            toastText = null
+            ui = ui.copy(toast = null)
+        }
+        ui = ui.copy(toast = text)
+    }
+
+    // ---------- 联机（客人动作） ----------
+
+    override fun applyRemotePlay(seat: Int, cardIndex: Int, color: UnoColor?) {
+        if (animationBusy) return
+        val e = engine ?: return
+        if (!mpMode || e.phase != RoundPhase.PLAYING || e.currentSeat != seat) return
+        val before = e.events.size
+        val result = e.playCard(seat, cardIndex, color)
+        if (result.ok) afterMutation(before)
+    }
+
+    override fun applyRemoteDraw(seat: Int) {
+        if (animationBusy) return
+        val e = engine ?: return
+        if (!mpMode || e.currentSeat != seat) return
+        val before = e.events.size
+        if (e.drawCard(seat).ok) afterMutation(before)
+    }
+
+    override fun applyRemotePass(seat: Int) {
+        if (animationBusy) return
+        val e = engine ?: return
+        if (!mpMode) return
+        val before = e.events.size
+        if (e.passAfterDraw(seat).ok) afterMutation(before)
+    }
+
+    override fun applyRemoteUno(seat: Int, targetSeat: Int) {
+        val e = engine ?: return
+        if (!mpMode) return
+        val target = if (targetSeat < 0) seat else targetSeat
+        if (target == seat) {
+            // 自己喊 UNO 不受飞行动画影响，立即生效。
+            if (e.players.getOrNull(seat)?.needsUnoCall != true) return
+            if (e.declareUno(seat).ok) refresh()
+            return
+        }
+        if (animationBusy) {
+            queueCatch(seat, target)
+            return
+        }
+        catchUnoNow(e, seat, target)
+    }
+
+    override fun applyRemoteChallenge(seat: Int, accept: Boolean) {
+        if (animationBusy) return
+        val e = engine ?: return
+        if (!mpMode) return
+        if (e.challenge?.targetSeat != seat) return
+        val before = e.events.size
+        if (e.respondChallenge(seat, challengeIt = !accept).ok) afterMutation(before)
+    }
+
+    override fun remoteNextRound() {
+        if (mpMode) nextRound()
+    }
+
+    override fun remoteLeft(seat: Int) {
+        val e = engine ?: return
+        if (!mpMode) return
+        val p = e.players.getOrNull(seat) ?: return
+        p.connected = false
+        p.isHuman = false
+        remoteHumanSeats = remoteHumanSeats - seat
+        refresh()
+        drive()
+    }
+
+    // ---------- 刷新 / 驱动 ----------
+
+    private fun flightsSince(before: Int): List<CardFlightUi> {
+        val e = engine ?: return emptyList()
+        if (before < 0 || before >= e.events.size) return emptyList()
+        return flightsFromEvents(e.events.drop(before)) { ++flightIdSeq }
+    }
+
+    /** 出牌起飞的瞬间就把这张牌从手牌/座位张数里拿掉，避免“飞出去的同时还留在手里”。 */
+    private fun applyVisualPlay(flight: CardFlightUi) {
+        if (flight.kind != com.hfq.uno.ui.FlightKind.PLAY) return
+        val playerIndex = ui.players.indexOfFirst { it.seat == flight.seat }
+        if (playerIndex >= 0) {
+            val p = ui.players[playerIndex]
+            val players = ui.players.toMutableList()
+            players[playerIndex] = p.copy(cardCount = (p.cardCount - 1).coerceAtLeast(0))
+            ui = ui.copy(players = players)
+        }
+        if (flight.seat == ui.mySeat) {
+            val hand = ui.myHand.toMutableList()
+            val exact = flight.cardIndex.takeIf {
+                it in hand.indices && flight.card != null && hand[it] == flight.card
+            }
+            if (exact != null) {
+                hand.removeAt(exact)
+            } else {
+                val byCard = flight.card?.let { card -> hand.indexOf(card) } ?: -1
+                if (byCard >= 0) hand.removeAt(byCard)
+            }
+            ui = ui.copy(myHand = hand, playableIndices = emptySet())
+        }
+    }
+
+    private suspend fun playFlights(flights: List<CardFlightUi>) {
+        if (flights.isEmpty()) return
+        animationBusy = true
+        // +4 挑战结算的罚抽要先把弹窗收起，否则飞行动画会被 Dialog 挡住。
+        if (flights.any { it.kind == com.hfq.uno.ui.FlightKind.DRAW }) {
+            ui = ui.copy(challenge = null)
+        }
+        try {
+            for (flight in flights) {
+                applyVisualPlay(flight)
+                currentFlight = flight
+                ui = ui.copy(animating = true, flight = flight)
+                delay(CardFlightTiming.durationMs(flight))
+            }
+        } finally {
+            currentFlight = null
+            animationBusy = false
+        }
+    }
+
+    /** 抢喊/挑战计时如果在飞行动画中到点，先等动画播完再改状态。 */
+    private suspend fun awaitIdle() {
+        while (animationBusy) delay(40)
+    }
+
+    private fun afterMutation(eventsBefore: Int) {
+        val flights = flightsSince(eventsBefore)
+        driveJob?.cancel()
+        driveJob = null
+        animationJob?.cancel()
+        animationJob = viewModelScope.launch {
+            playFlights(flights)
+            refresh()
+            drive()
+        }
+    }
+
+    private fun refresh() {
+        val e = engine ?: return
+        val obj = e.snapshot(0)
+        val parsed = gameUiFromSnapshot(
+            obj = obj,
+            mySeat = 0,
+            multiplayer = mpMode,
+            guest = false,
+        )
+        syncSessionLog(parsed.players, e.events, e.roundNumber)
+        val thinking = e.phase == RoundPhase.PLAYING &&
+            e.challenge == null &&
+            e.players.getOrNull(e.currentSeat)?.isHuman == false
+        ui = parsed.copy(
+            log = sessionLog.toList(),
+            toast = toastText,
+            busy = thinking || animationBusy,
+            animating = animationBusy,
+            flight = currentFlight,
+        )
+        if (!animationBusy) scheduleTimers()
+        if (mpMode) {
+            Mp.get(getApplication()).broadcastState { seat -> e.snapshot(seat).toString() }
+        }
+    }
+
+    private fun syncSessionLog(playerList: List<PlayerUi>, events: List<UnoEvent>, round: Int) {
+        if (round != syncedLogRound) {
+            if (syncedLogRound >= 0 && sessionLog.isNotEmpty()) sessionLog.addLast("")
+            syncedLogRound = round
+            syncedLogCount = 0
+        }
+        if (events.size < syncedLogCount) syncedLogCount = 0
+        for (i in syncedLogCount until events.size) {
+            sessionLog.addLast(formatEvent(playerList, events[i]))
+        }
+        syncedLogCount = events.size
+        while (sessionLog.size > 300) sessionLog.removeFirst()
+    }
+
+    private fun drive() {
+        driveJob?.cancel()
+        if (animationBusy) return
+        val e = engine ?: return
+        val b = bot ?: return
+        driveJob = viewModelScope.launch {
+            while (isActive) {
+                if (e.phase == RoundPhase.ROUND_OVER) {
+                    refresh()
+                    return@launch
+                }
+                val c = e.challenge
+                if (c != null) {
+                    val target = e.players.getOrNull(c.targetSeat) ?: return@launch
+                    if (!target.isHuman) {
+                        delay(b.thinkDelayMs())
+                        if (!isActive) return@launch
+                        if (e.challenge?.targetSeat == c.targetSeat) {
+                            val before = e.events.size
+                            e.respondChallenge(c.targetSeat, challengeIt = b.shouldChallengeDrawFour())
+                            playFlights(flightsSince(before))
+                            refresh()
+                        }
+                        continue
+                    }
+                    // 真人目标：停止驱动，等待本地按钮或网络动作。
+                    refresh()
+                    return@launch
+                }
+                val seat = e.currentSeat
+                val p = e.players.getOrNull(seat) ?: return@launch
+                if (p.isHuman) {
+                    refresh()
+                    return@launch
+                }
+                refresh()
+                delay(b.thinkDelayMs())
+                if (!isActive) return@launch
+                if (e.phase == RoundPhase.ROUND_OVER || e.challenge != null || e.currentSeat != seat) {
+                    continue
+                }
+                val before = e.events.size
+                if (p.hand.size == 1 && !p.calledUno) e.declareUno(seat)
+                when (val action = b.decide(e, seat)) {
+                    is BotAction.Play -> e.playCard(seat, action.index, action.color)
+                    BotAction.Draw -> e.drawCard(seat)
+                    BotAction.Pass -> e.passAfterDraw(seat)
+                }
+                // 飞行动画播完再刷新状态并继续下一个动作：这是放慢节奏的关键。
+                playFlights(flightsSince(before))
+                refresh()
+            }
+        }
+    }
+
+    /**
+     * 每次刷新都做幂等检查：
+     * - 剩一张的人 6.5 秒内没喊 UNO 就自动安全（按钮消失）。
+     * - 机器人通常会自己喊 UNO；其他机器人会在这段时间里尝试抢喊。
+     * - +4 挑战 18 秒没人响应时按接受处理，避免联机卡死。
+     */
+    private fun scheduleTimers() {
+        if (animationBusy) return
+        val e = engine ?: return
+        val b = bot ?: return
+        val activeRisk = HashSet<Int>()
+        e.players.forEach { p ->
+            if (p.needsUnoCall && e.phase == RoundPhase.PLAYING) {
+                activeRisk += p.seat
+                if (unoSafeJobs[p.seat] == null) {
+                    unoSafeJobs[p.seat] = viewModelScope.launch {
+                        delay(6500)
+                        awaitIdle()
+                        if (e.players.getOrNull(p.seat)?.needsUnoCall == true) {
+                            e.markUnoSafe(p.seat)
+                            refresh()
+                        }
+                        unoSafeJobs.remove(p.seat)
+                    }
+                }
+                if (!p.isHuman && botCallJobs[p.seat] == null) {
+                    botCallJobs[p.seat] = viewModelScope.launch {
+                        delay(b.thinkDelayMs())
+                        awaitIdle()
+                        val target = e.players.getOrNull(p.seat)
+                        if (target?.needsUnoCall == true && b.shouldCallUno()) {
+                            e.declareUno(p.seat)
+                            refresh()
+                        }
+                        botCallJobs.remove(p.seat)
+                    }
+                }
+                if (catchJobs[p.seat] == null) {
+                    catchJobs[p.seat] = viewModelScope.launch {
+                        // 给人类一点反应时间，机器人在这几轮里尝试抢喊。
+                        delay(1700L)
+                        repeat(3) {
+                            if (!isActive) return@launch
+                            awaitIdle()
+                            val target = e.players.getOrNull(p.seat)
+                            if (target?.needsUnoCall != true) return@launch
+                            val catchers = e.players.filter {
+                                it.seat != p.seat && !it.isHuman && e.phase == RoundPhase.PLAYING
+                            }
+                            val catcher = catchers.firstOrNull { b.shouldCatchUno() }
+                            if (catcher != null && e.challenge == null) {
+                                driveJob?.cancel()
+                                driveJob = null
+                                val before = e.events.size
+                                e.catchUno(catcher.seat, p.seat)
+                                playFlights(flightsSince(before))
+                                refresh()
+                                drive()
+                                return@launch
+                            }
+                            delay(1300L)
+                        }
+                        catchJobs.remove(p.seat)
+                    }
+                }
+            }
+        }
+        (unoSafeJobs.keys - activeRisk).toList().forEach { seat ->
+            unoSafeJobs.remove(seat)?.cancel()
+        }
+        (botCallJobs.keys - activeRisk).toList().forEach { seat ->
+            botCallJobs.remove(seat)?.cancel()
+        }
+        (catchJobs.keys - activeRisk).toList().forEach { seat ->
+            catchJobs.remove(seat)?.cancel()
+        }
+
+        val c = e.challenge
+        if (c == null) {
+            challengeTimerJob?.cancel()
+            challengeTimerJob = null
+            challengeTimerId = -1
+        } else if (challengeTimerId != e.challengeId) {
+            challengeTimerId = e.challengeId
+            challengeTimerJob?.cancel()
+            challengeTimerJob = viewModelScope.launch {
+                delay(18_000)
+                awaitIdle()
+                val current = e.challenge
+                if (current != null && e.challengeId == challengeTimerId) {
+                    driveJob?.cancel()
+                    driveJob = null
+                    val before = e.events.size
+                    e.resolveChallengeTimeout()
+                    playFlights(flightsSince(before))
+                    refresh()
+                    drive()
+                }
+            }
+        }
+    }
+}

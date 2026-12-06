@@ -1,0 +1,60 @@
+package com.hfq.uno
+
+import com.hfq.uno.engine.UnoCard
+import com.hfq.uno.engine.UnoColor
+import com.hfq.uno.engine.UnoConfig
+import com.hfq.uno.engine.UnoEngine
+import com.hfq.uno.engine.UnoType
+import com.hfq.uno.ui.gameUiFromSnapshot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GameUiSnapshotTest {
+    @Test
+    fun guestUiOnlyContainsOwnHand() {
+        val e = UnoEngine(UnoConfig(playerCount = 3), seed = 11L)
+        e.startRound()
+        val obj = e.snapshot(2)
+        val ui = gameUiFromSnapshot(obj, mySeat = 2, multiplayer = true, guest = true)
+        assertEquals(3, ui.players.size)
+        assertEquals(7, ui.myHand.size)
+        assertEquals(2, ui.mySeat)
+        assertTrue(ui.players.first { it.seat == 0 }.isBot)
+        assertFalse(ui.players.first { it.seat == 0 }.isMe)
+        assertEquals(ui.myHand.size, ui.players.first { it.seat == 2 }.cardCount)
+        assertEquals(ui.currentColor, e.currentColor)
+        assertEquals(e.topCard, ui.topCard)
+    }
+
+    @Test
+    fun guestUiMapsChallengeAndAfterDraw() {
+        val e = UnoEngine(UnoConfig(playerCount = 3), seed = 12L)
+        e.startRound()
+        val d4 = UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_FOUR)
+        e.players[0].hand.clear()
+        e.players[0].hand += d4
+        e.players[0].hand += UnoCard(e.currentColor, UnoType.NUMBER, 1)
+        assertTrue(e.playCard(0, 0, UnoColor.BLUE).ok)
+        val challengeUi = gameUiFromSnapshot(e.snapshot(1), mySeat = 1, multiplayer = true, guest = true)
+        assertNotNull(challengeUi.challenge)
+        assertEquals(0, challengeUi.challenge?.sourceSeat)
+        assertEquals(1, challengeUi.challenge?.targetSeat)
+        assertTrue(challengeUi.canRespondChallenge)
+        assertFalse(challengeUi.isMyTurn)
+
+        val e2 = UnoEngine(UnoConfig(playerCount = 2), seed = 13L)
+        e2.startRound()
+        e2.players[0].hand.clear()
+        e2.drawPile.clear()
+        e2.drawPile += UnoCard(e2.currentColor, UnoType.NUMBER, 1)
+        assertTrue(e2.drawCard(0).ok)
+        val drawUi = gameUiFromSnapshot(e2.snapshot(0), mySeat = 0, multiplayer = true, guest = true)
+        assertTrue(drawUi.isMyTurn)
+        assertTrue(drawUi.canPass)
+        assertFalse(drawUi.canDraw)
+        assertEquals(0, drawUi.afterDrawCardIndex)
+    }
+}

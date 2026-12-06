@@ -1,0 +1,1234 @@
+package com.hfq.uno.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import androidx.compose.ui.window.Dialog
+import com.hfq.uno.R
+import com.hfq.uno.engine.UnoCard
+import com.hfq.uno.engine.UnoColor
+import com.hfq.uno.engine.UnoType
+
+/** 真正的椭圆牌桌（CircleShape 在非正方形里会变成胶囊形）。 */
+private object TableShape : Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val path = Path().apply { addOval(Rect(0f, 0f, size.width, size.height)) }
+        return Outline.Generic(path)
+    }
+}
+
+@Composable
+fun GameScreen(
+    ui: GameUi,
+    onPlayCard: (Int, UnoColor?) -> Unit,
+    onDraw: () -> Unit,
+    onPass: () -> Unit,
+    onCallUno: () -> Unit,
+    onCatchUno: (Int) -> Unit,
+    onRespondChallenge: (Boolean) -> Unit,
+    onNextRound: () -> Unit,
+    onLeave: () -> Unit,
+) {
+    var selectedIndex by rememberSaveable(ui.roundNumber) { mutableStateOf(-1) }
+    var wildIndex by remember { mutableStateOf<Int?>(null) }
+    var showLeaveConfirm by remember { mutableStateOf(false) }
+    var logExpanded by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler { showLeaveConfirm = true }
+
+    val playable = remember(ui.myHand, ui.playableIndices, ui.afterDrawSeat, ui.mySeat, ui.afterDrawCardIndex) {
+        if (ui.afterDrawSeat == ui.mySeat) {
+            if (ui.afterDrawCardIndex in ui.myHand.indices) setOf(ui.afterDrawCardIndex) else emptySet()
+        } else {
+            ui.playableIndices
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF122039), UnoColors.Board, UnoColors.BoardDeep),
+                ),
+            ),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            TopBar(ui = ui, onLeave = { showLeaveConfirm = true })
+
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth(0.94f)
+                        .fillMaxHeight(0.93f)
+                        .shadow(22.dp, TableShape, clip = false),
+                ) {
+                    // 木质外圈：暖棕渐变 + 金色包边。
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clip(TableShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF3A2418),
+                                        Color(0xFF573723),
+                                        Color(0xFF241309),
+                                        Color(0xFF412A1B),
+                                    ),
+                                ),
+                            )
+                            .border(2.dp, Color(0x99E8C27A), TableShape),
+                    )
+                    // 木边内侧的一圈暗线，做出包边厚度。
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .padding(3.dp)
+                            .border(1.dp, Color(0x552A1608), TableShape),
+                    )
+                    // 绿色台呢。
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .padding(13.dp)
+                            .clip(TableShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(
+                                        Color(0xFF2F7D4F),
+                                        Color(0xFF1E5A37),
+                                        Color(0xFF0E3621),
+                                    ),
+                                ),
+                            ),
+                    )
+                    // 木边与台呢之间的金色细线。
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .padding(12.dp)
+                            .border(1.dp, Color(0x77FFD166), TableShape),
+                    )
+                    // 台呢上淡淡的装饰圈。
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .padding(28.dp)
+                            .border(1.dp, Color(0x1AFFFFFF), TableShape),
+                    )
+                }
+                CenterTable(
+                    ui = ui,
+                    onDraw = onDraw,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .widthIn(max = 300.dp),
+                )
+                SeatRing(
+                    ui = ui,
+                    onCatchUno = onCatchUno,
+                    containerWidth = maxWidth,
+                    containerHeight = maxHeight,
+                )
+                CardFlightLayer(
+                    ui = ui,
+                    containerWidth = maxWidth,
+                    containerHeight = maxHeight,
+                )
+                // 左上角日志：收起时只有一行标题，展开可滚动查看整局记录。
+                ActionLogPanel(
+                    lines = ui.log,
+                    expanded = logExpanded,
+                    onToggle = { logExpanded = !logExpanded },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 4.dp, top = 4.dp)
+                        .zIndex(450f),
+                )
+            }
+
+            MyArea(
+                ui = ui,
+                playable = playable,
+                selectedIndex = selectedIndex,
+                onSelect = { index ->
+                    if (index in playable) selectedIndex = index else selectedIndex = -1
+                },
+                onPlaySelected = {
+                    val index = selectedIndex
+                    val card = ui.myHand.getOrNull(index)
+                    if (card == null) {
+                        selectedIndex = -1
+                    } else if (card.isWild) {
+                        wildIndex = index
+                    } else {
+                        onPlayCard(index, null)
+                        selectedIndex = -1
+                    }
+                },
+                onDraw = {
+                    selectedIndex = -1
+                    onDraw()
+                },
+                onPass = {
+                    selectedIndex = -1
+                    onPass()
+                },
+            )
+        }
+
+        // 自己剩一张且没喊 UNO：屏幕中央的大按钮。飞行动画期间也保持显示，
+        // 否则机器人连续出牌时按钮会不停闪烁，根本点不到。
+        if (ui.needsMyUnoCall && !ui.roundOver) {
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .offset(y = (-24).dp)
+                    .size(112.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(Color(0xFFFF6B6B), UnoColors.Red, Color(0xFF8E1B26)),
+                        ),
+                    )
+                    .border(4.dp, Color(0xFFFFF1B8), CircleShape)
+                    .clickable { onCallUno() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "UNO!",
+                        color = Color.White,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    Text(
+                        text = stringResource(R.string.game_uno_center),
+                        color = Color(0xFFFFE9A3),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        ui.challenge?.let { challenge ->
+            if (ui.canRespondChallenge) {
+                ChallengeDialog(ui, challenge, onRespondChallenge)
+            } else {
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 32.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(UnoColors.Panel.copy(alpha = 0.96f))
+                        .border(1.dp, UnoColors.Gold.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.game_challenge_waiting, challenge.targetName),
+                        color = UnoColors.TextPrimary,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+
+        if (ui.roundOver) {
+            RoundOverOverlay(ui = ui, onNextRound = onNextRound, onLeave = { showLeaveConfirm = true })
+        }
+
+        ui.toast?.let { text ->
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 180.dp, start = 28.dp, end = 28.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xF0222F44))
+                    .border(1.dp, Color(0x55FFD166), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text(text = text, color = UnoColors.TextPrimary, fontSize = 12.sp, textAlign = TextAlign.Center)
+            }
+        }
+
+        if (showLeaveConfirm) {
+            AlertDialog(
+                onDismissRequest = { showLeaveConfirm = false },
+                containerColor = UnoColors.Panel,
+                title = { Text(stringResource(R.string.common_leave), color = UnoColors.TextPrimary) },
+                text = { Text(stringResource(R.string.game_leave_confirm), color = UnoColors.TextSecondary) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showLeaveConfirm = false
+                        onLeave()
+                    }) { Text(stringResource(R.string.common_leave), color = UnoColors.Gold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showLeaveConfirm = false }) {
+                        Text(stringResource(R.string.common_cancel), color = UnoColors.TextSecondary)
+                    }
+                },
+            )
+        }
+    }
+
+    wildIndex?.let { index ->
+        ColorPickerDialog(
+            onPick = { color ->
+                wildIndex = null
+                onPlayCard(index, color)
+                selectedIndex = -1
+            },
+            onDismiss = { wildIndex = null },
+        )
+    }
+}
+
+@Composable
+private fun TopBar(ui: GameUi, onLeave: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(9.dp))
+                .clickable(onClick = onLeave)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+        ) {
+            Text(text = "‹ " + stringResource(R.string.common_leave), color = UnoColors.Gold, fontSize = 13.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = stringResource(R.string.game_round, ui.roundNumber.coerceAtLeast(1)),
+                color = UnoColors.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = if (ui.direction > 0) {
+                    stringResource(R.string.game_direction_clockwise)
+                } else {
+                    stringResource(R.string.game_direction_counter)
+                } + " · " + stringResource(R.string.game_draw_pile, ui.drawPileCount),
+                color = UnoColors.TextSecondary,
+                fontSize = 10.sp,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ColorDot(ui.currentColor, 14.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = colorName(ui.currentColor),
+                color = UnoColors.TextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+private data class RingGeometry(
+    val compact: Boolean,
+    val seatW: Dp,
+    val seatH: Dp,
+    val radiusX: Dp,
+    val radiusY: Dp,
+)
+
+private fun ringGeometry(ui: GameUi, containerWidth: Dp, containerHeight: Dp): RingGeometry {
+    val compact = ui.players.size > 8
+    val seatW = if (compact) 54.dp else 72.dp
+    val seatH = if (compact) 56.dp else 74.dp
+    // 牌桌是 94% 宽、93% 高的椭圆；座位环按同一椭圆内缩，四周留出一样的间距。
+    val tableRx = containerWidth * 0.47f
+    val tableRy = containerHeight * 0.465f
+    val gap = 13.dp
+    val radiusX = (tableRx - seatW / 2 - gap).coerceAtLeast(40.dp)
+    val radiusY = (tableRy - seatH / 2 - gap).coerceAtLeast(40.dp)
+    return RingGeometry(compact, seatW, seatH, radiusX, radiusY)
+}
+
+/** 某个座位在圆桌上的中心点。自己固定在正下方。 */
+private fun seatCenter(
+    ui: GameUi,
+    containerWidth: Dp,
+    containerHeight: Dp,
+    seat: Int,
+): Pair<Dp, Dp> {
+    val count = ui.players.size.coerceAtLeast(1)
+    val geometry = ringGeometry(ui, containerWidth, containerHeight)
+    val relative = ((seat - ui.mySeat) % count + count) % count
+    val angle = Math.toRadians(90.0 + 360.0 * relative / count)
+    val x = containerWidth / 2 + geometry.radiusX * cos(angle).toFloat()
+    val y = containerHeight / 2 + geometry.radiusY * sin(angle).toFloat()
+    return x to y
+}
+
+@Composable
+private fun SeatRing(
+    ui: GameUi,
+    onCatchUno: (Int) -> Unit,
+    containerWidth: Dp,
+    containerHeight: Dp,
+) {
+    val count = ui.players.size
+    if (count == 0) return
+    val geometry = ringGeometry(ui, containerWidth, containerHeight)
+    ui.players.forEach { player ->
+        val (centerX, centerY) = seatCenter(ui, containerWidth, containerHeight, player.seat)
+        PlayerChip(
+            player = player,
+            compact = geometry.compact,
+            catchable = !player.isMe && player.needsUnoCall &&
+                ui.challenge == null && !ui.roundOver,
+            modifier = Modifier
+                .offset(
+                    x = centerX - geometry.seatW / 2,
+                    y = centerY - geometry.seatH / 2,
+                )
+                .width(geometry.seatW),
+            onCatchUno = { onCatchUno(player.seat) },
+        )
+    }
+}
+
+@Composable
+private fun CardFlightLayer(
+    ui: GameUi,
+    containerWidth: Dp,
+    containerHeight: Dp,
+) {
+    val flight = ui.flight ?: return
+    val cardW = 46.dp
+    val cardH = 68.dp
+    val progress = remember(flight.id) { Animatable(0f) }
+    LaunchedEffect(flight.id) {
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = CardFlightTiming.durationMs(flight).toInt(),
+                easing = FastOutSlowInEasing,
+            ),
+        )
+    }
+    val (seatX, seatY) = seatCenter(ui, containerWidth, containerHeight, flight.seat)
+    val center = containerWidth / 2
+    val midY = containerHeight / 2 - 8.dp
+    val drawPileCenter = center - 58.dp to midY
+    val discardCenter = center + 18.dp to midY
+    val from = when (flight.kind) {
+        FlightKind.PLAY -> seatX - cardW / 2 to seatY - cardH / 2
+        FlightKind.DRAW -> drawPileCenter.first - cardW / 2 to drawPileCenter.second - cardH / 2
+    }
+    val to = when (flight.kind) {
+        FlightKind.PLAY -> discardCenter.first - cardW / 2 to discardCenter.second - cardH / 2
+        FlightKind.DRAW -> seatX - cardW / 2 to seatY - cardH / 2
+    }
+    val p = progress.value
+    val x = from.first + (to.first - from.first) * p
+    val yBase = from.second + (to.second - from.second) * p
+    val lift = when (flight.kind) {
+        FlightKind.PLAY -> 26.dp
+        FlightKind.DRAW -> 14.dp
+    }
+    val y = yBase - lift * sin(PI * p).toFloat()
+    Box(
+        Modifier
+            .offset(x = x, y = y)
+            .zIndex(500f),
+    ) {
+        if (flight.kind == FlightKind.PLAY) {
+            UnoCardFace(
+                card = flight.card,
+                width = cardW,
+                height = cardH,
+                faceUp = true,
+                selected = true,
+            )
+        } else {
+            val backs = flight.count.coerceIn(1, 3)
+            repeat(backs) { index ->
+                UnoCardFace(
+                    card = null,
+                    width = cardW,
+                    height = cardH,
+                    faceUp = false,
+                    modifier = Modifier.offset(x = (index * 4).dp, y = (-index * 4).dp),
+                )
+            }
+            if (flight.count > 1) {
+                Box(
+                    Modifier
+                        .offset(x = cardW - 6.dp, y = (-12).dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(UnoColors.Red)
+                        .border(1.dp, Color(0xFFFFE9A3), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = "×${flight.count}",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 用缩小的牌背叠放表示其他玩家的手牌数，代替“x 张牌”文字。 */
+@Composable
+private fun CardCountStack(
+    count: Int,
+    compact: Boolean,
+    highlight: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (count <= 0) return
+    val cardW = if (compact) 12.dp else 16.dp
+    val cardH = if (compact) 16.dp else 22.dp
+    BoxWithConstraints(
+        modifier.height(cardH),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val step = if (count <= 1) {
+            0.dp
+        } else {
+            ((maxWidth - cardW) / (count - 1)).coerceIn(0.dp, if (compact) 4.dp else 5.dp)
+        }
+        val totalW = cardW + step * (count - 1)
+        val startX = ((maxWidth - totalW) / 2).coerceAtLeast(0.dp)
+        repeat(count) { index ->
+            MiniCardBack(
+                width = cardW,
+                height = cardH,
+                detailed = index == count - 1,
+                modifier = Modifier
+                    .offset(x = startX + step * index)
+                    .then(
+                        if (highlight) {
+                            Modifier.border(
+                                0.8.dp,
+                                UnoColors.Gold,
+                                RoundedCornerShape((cardW.value * 0.14f).dp),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerChip(
+    player: PlayerUi,
+    compact: Boolean,
+    catchable: Boolean,
+    modifier: Modifier,
+    onCatchUno: () -> Unit,
+) {
+    val ring = when {
+        catchable -> UnoColors.Danger
+        player.isTurn -> UnoColors.Gold
+        else -> Color(0x22FFFFFF)
+    }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (catchable) UnoColors.Danger.copy(alpha = 0.45f) else Color.Transparent,
+            )
+            .border(
+                if (catchable || player.isTurn) 2.dp else 1.dp,
+                ring,
+                RoundedCornerShape(14.dp),
+            )
+            .clickable(enabled = catchable, onClick = onCatchUno),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = if (compact) 4.dp else 7.dp,
+                    vertical = if (compact) 4.dp else 6.dp,
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(text = player.avatar, fontSize = if (compact) 19.sp else 24.sp)
+            Text(
+                text = player.name,
+                color = UnoColors.TextPrimary,
+                fontSize = if (compact) 9.sp else 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            CardCountStack(
+                count = player.cardCount,
+                compact = compact,
+                highlight = player.cardCount == 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+            )
+            if (player.roundWins > 0) {
+                Text(
+                    text = stringResource(R.string.game_round_wins_short, player.roundWins),
+                    color = UnoColors.TextSecondary.copy(alpha = 0.8f),
+                    fontSize = 8.sp,
+                )
+            }
+            if (!player.connected) {
+                Text(
+                    text = stringResource(R.string.common_offline),
+                    color = UnoColors.Danger.copy(alpha = 0.85f),
+                    fontSize = 8.sp,
+                )
+            }
+        }
+
+        if (catchable) {
+            // 剩一张且没喊 UNO：整块头像框变红，盖上半透明 UNO 水印，整块可点抢喊。
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Text(
+                    text = "UNO",
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = if (compact) 15.sp else 19.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.padding(top = if (compact) 2.dp else 3.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CenterTable(ui: GameUi, onDraw: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // 牌堆
+                Box(
+                    Modifier
+                        .width(58.dp)
+                        .height(84.dp)
+                        .clickable(enabled = ui.canDraw, onClick = onDraw),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    UnoCardFace(card = null, width = 52.dp, height = 76.dp, faceUp = false)
+                    if (ui.canDraw) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .offset(y = 7.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(UnoColors.Gold)
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.game_draw),
+                                color = Color(0xFF241A00),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+                // 弃牌顶牌；联机客人播放“飞向中央”的动画时先隐藏新顶牌，避免目的地提前出现一张同样的牌。
+                val top = ui.topCard.takeUnless {
+                    ui.guest && ui.animating && ui.flight?.kind == FlightKind.PLAY
+                }
+                if (top != null) {
+                    UnoCardFace(
+                        card = top,
+                        width = 66.dp,
+                        height = 96.dp,
+                    )
+                } else {
+                    Box(Modifier.size(66.dp, 96.dp))
+                }
+                // 方向与颜色
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (ui.direction > 0) "⟳" else "⟲",
+                        color = UnoColors.Gold,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    ColorDot(ui.currentColor, 20.dp)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = colorName(ui.currentColor),
+                        color = UnoColors.TextPrimary,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = when {
+                    ui.challenge != null -> stringResource(R.string.game_waiting_challenge)
+                    ui.roundOver -> ""
+                    ui.pendingDraw > 0 && ui.isMyTurn -> stringResource(R.string.game_penalty_mine, ui.pendingDraw)
+                    ui.pendingDraw > 0 -> stringResource(
+                        R.string.game_penalty_waiting,
+                        ui.players.firstOrNull { it.seat == ui.currentSeat }?.name.orEmpty(),
+                        ui.pendingDraw,
+                    )
+                    ui.isMyTurn && ui.afterDrawSeat == ui.mySeat -> stringResource(R.string.game_drawn_playable)
+                    ui.isMyTurn -> stringResource(R.string.game_your_turn)
+                    else -> stringResource(
+                        R.string.game_waiting_turn,
+                        ui.players.firstOrNull { it.seat == ui.currentSeat }?.name.orEmpty(),
+                    )
+                },
+                color = if (ui.isMyTurn) UnoColors.Gold else UnoColors.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = if (ui.isMyTurn) FontWeight.Bold else FontWeight.Normal,
+                textAlign = TextAlign.Center,
+            )
+            ui.log.lastOrNull()?.let { line ->
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = line,
+                    color = UnoColors.TextSecondary.copy(alpha = 0.8f),
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyArea(
+    ui: GameUi,
+    playable: Set<Int>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    onPlaySelected: () -> Unit,
+    onDraw: () -> Unit,
+    onPass: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val cardWidth = 62.dp
+        val cardHeight = 88.dp
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(cardHeight + 18.dp)
+                .padding(vertical = 2.dp),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            val count = ui.myHand.size
+            if (count == 0) {
+                Text(text = "·", color = UnoColors.TextSecondary, fontSize = 18.sp)
+            } else {
+                // 叠牌：每张只露出左侧一条，最后一张完整显示；宽度不够时自动压紧。
+                val step = if (count <= 1) {
+                    0.dp
+                } else {
+                    ((maxWidth - cardWidth) / (count - 1)).coerceIn(7.dp, 30.dp)
+                }
+                val totalWidth = cardWidth + step * (count - 1)
+                val startX = ((maxWidth - totalWidth) / 2).coerceAtLeast(0.dp)
+                ui.myHand.forEachIndexed { index, card ->
+                    val isPlayable = index in playable
+                    val isSelected = index == selectedIndex
+                    UnoCardFace(
+                        card = card,
+                        width = cardWidth,
+                        height = cardHeight,
+                        selected = isSelected,
+                        playable = isPlayable && ui.isMyTurn && !ui.animating,
+                        dimmed = !isPlayable && ui.isMyTurn && !ui.animating,
+                        onClick = { onSelect(index) },
+                        modifier = Modifier
+                            .offset(
+                                x = startX + step * index,
+                                y = if (isSelected) (-14).dp else 0.dp,
+                            )
+                            .zIndex(if (isSelected) 100f + index else index.toFloat()),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        // 固定高度的动作区：按钮出现/消失时不能让牌桌高度跳动。
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (ui.isMyTurn && !ui.roundOver && !ui.animating) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ActionButton(
+                        text = stringResource(R.string.game_play),
+                        enabled = selectedIndex in playable && !ui.animating,
+                        modifier = Modifier.weight(1.2f),
+                        primary = true,
+                        onClick = onPlaySelected,
+                    )
+                    if (ui.afterDrawSeat == ui.mySeat) {
+                        ActionButton(
+                            text = stringResource(R.string.game_pass),
+                            enabled = true,
+                            modifier = Modifier.weight(0.8f),
+                            onClick = onPass,
+                        )
+                        ActionButton(
+                            text = stringResource(R.string.game_draw),
+                            enabled = false,
+                            modifier = Modifier.weight(0.8f),
+                            onClick = {},
+                        )
+                    } else {
+                        ActionButton(
+                            text = if (ui.pendingDraw > 0) {
+                                stringResource(R.string.game_draw_penalty, ui.pendingDraw)
+                            } else {
+                                stringResource(R.string.game_draw)
+                            },
+                            enabled = true,
+                            modifier = Modifier.weight(0.8f),
+                            onClick = onDraw,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.game_playable_hint),
+                    color = UnoColors.TextSecondary.copy(alpha = 0.7f),
+                    fontSize = 9.sp,
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun ActionButton(
+    text: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val background = when {
+        !enabled -> Brush.horizontalGradient(
+            listOf(UnoColors.PanelLight.copy(alpha = 0.55f), UnoColors.PanelLight.copy(alpha = 0.55f)),
+        )
+
+        primary -> Brush.horizontalGradient(
+            listOf(Color(0xFFFFE9A3), UnoColors.Gold, Color(0xFFE0A800)),
+        )
+
+        else -> Brush.horizontalGradient(listOf(UnoColors.PanelLight, UnoColors.Panel))
+    }
+    Box(
+        modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(background)
+            .border(
+                1.dp,
+                if (primary && enabled) Color.Transparent else Color(0x22FFFFFF),
+                RoundedCornerShape(13.dp),
+            )
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = when {
+                !enabled -> UnoColors.TextSecondary.copy(alpha = 0.45f)
+                primary -> Color(0xFF241A00)
+                else -> UnoColors.TextPrimary
+            },
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun ChallengeDialog(
+    ui: GameUi,
+    challenge: ChallengeUi,
+    onRespond: (Boolean) -> Unit,
+) {
+    Dialog(onDismissRequest = {}) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(UnoColors.Panel)
+                .border(2.dp, UnoColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ColorDot(challenge.chosenColor, 20.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.game_challenge_title),
+                    color = UnoColors.Gold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.game_challenge_penalty, challenge.penalty),
+                color = UnoColors.Danger,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(
+                    R.string.game_challenge_body,
+                    challenge.sourceName,
+                    challenge.targetName,
+                ),
+                color = UnoColors.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(
+                    R.string.game_challenge_hint,
+                    challenge.sourceName,
+                    colorName(challenge.previousColor),
+                    challenge.penalty,
+                    challenge.penalty + 2,
+                ),
+                color = UnoColors.TextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ActionButton(
+                    text = stringResource(R.string.game_accept, challenge.penalty),
+                    enabled = !ui.animating,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onRespond(false) },
+                )
+                ActionButton(
+                    text = stringResource(R.string.game_challenge),
+                    enabled = !ui.animating,
+                    modifier = Modifier.weight(1f),
+                    primary = true,
+                    onClick = { onRespond(true) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoundOverOverlay(ui: GameUi, onNextRound: () -> Unit, onLeave: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0x99040A13)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 32.dp)
+                .widthIn(max = 380.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(UnoColors.Panel)
+                .border(2.dp, UnoColors.Gold.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
+                .padding(horizontal = 22.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(text = "🏆", fontSize = 40.sp)
+            Text(
+                text = stringResource(R.string.game_round_win, ui.winnerName, ui.roundNumber),
+                color = UnoColors.Gold,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            val winner = ui.players.firstOrNull { it.seat == ui.winnerSeat }
+            if (winner != null) {
+                Text(
+                    text = "${winner.avatar} ${winner.name} · " +
+                        stringResource(R.string.game_round_wins_short, winner.roundWins),
+                    color = UnoColors.TextSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            GoldButton(text = stringResource(R.string.game_next_round), onClick = onNextRound)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(text = stringResource(R.string.common_leave), onClick = onLeave)
+        }
+    }
+}
+
+@Composable
+private fun ActionLogPanel(
+    lines: List<String>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(expanded, lines.size) {
+        if (expanded && lines.isNotEmpty()) {
+            withFrameNanos { }
+            listState.scrollToItem(lines.lastIndex)
+        }
+    }
+
+    Column(
+        modifier
+            .then(if (expanded) Modifier.width(258.dp) else Modifier)
+            .clip(RoundedCornerShape(11.dp))
+            .background(Color(0xC0000000))
+            .border(1.dp, Color(0x44FFD166), RoundedCornerShape(11.dp)),
+    ) {
+        Row(
+            Modifier
+                .then(if (expanded) Modifier.fillMaxWidth() else Modifier)
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = "📜", fontSize = 10.sp)
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = stringResource(R.string.game_log),
+                color = UnoColors.Gold,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (expanded) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = stringResource(R.string.game_log_collapse),
+                    color = UnoColors.TextSecondary,
+                    fontSize = 8.5.sp,
+                )
+                Spacer(Modifier.width(2.dp))
+            }
+            Text(
+                text = if (expanded) "▾" else "▴",
+                color = UnoColors.TextSecondary,
+                fontSize = 10.sp,
+            )
+        }
+
+        if (expanded) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color(0x22FFFFFF)),
+            )
+            if (lines.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.game_log_empty),
+                    color = UnoColors.TextSecondary,
+                    fontSize = 9.5.sp,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 232.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+                ) {
+                    items(lines.size) { index ->
+                        val line = lines[index]
+                        if (line.isEmpty()) {
+                            Spacer(Modifier.height(9.dp))
+                        } else {
+                            Text(
+                                text = line,
+                                color = UnoColors.TextSecondary,
+                                fontSize = 9.5.sp,
+                                lineHeight = 12.5.sp,
+                                modifier = Modifier.padding(vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColorPickerDialog(onPick: (UnoColor) -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(UnoColors.Panel)
+                .border(1.dp, Color(0x55FFD166), RoundedCornerShape(22.dp))
+                .padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.game_select_color),
+                color = UnoColors.TextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                UnoColor.playableColors.forEach { color ->
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(unoColor(color))
+                            .border(2.dp, Color(0xAAFFFFFF), CircleShape)
+                            .clickable { onPick(color) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = colorName(color),
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel), color = UnoColors.TextSecondary)
+            }
+        }
+    }
+}

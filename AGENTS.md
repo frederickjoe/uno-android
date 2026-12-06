@@ -1,0 +1,94 @@
+# AGENTS.md
+
+本文件给后续维护这个 UNO Android 项目的开发者 / AI Agent。
+
+## 1. 项目速览
+
+- 纯离线 UNO：1 名真人 + 1~11 个机器人，2~12 人圆桌；支持 WiFi Direct 面对面联机。
+- Kotlin + Jetpack Compose + Material3，单 Activity，竖屏。
+- 包名 `com.hfq.uno`，`minSdk 24` / `targetSdk 35` / `compileSdk 35`。
+- 没有 `gradlew` wrapper，使用本机 Gradle 8.9。
+- 联机不需要路由器/互联网；TCP 端口 `48232`，DNS-SD 服务类型 `_uno._tcp.`。
+
+## 2. 构建
+
+```bash
+export JAVA_HOME=<JDK 17>
+export ANDROID_HOME=<Android SDK>
+export GRADLE=<Gradle 8.9>
+export BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0
+
+cd <项目根目录>
+$GRADLE -p . testDebugUnitTest --console=plain
+$GRADLE -p . assembleDebug --console=plain
+$GRADLE -p . assembleRelease --console=plain
+```
+
+不要用 `| tail` 吞掉 Gradle 退出码；用日志文件再 grep `BUILD SUCCESSFUL`。
+
+当前单元测试 33 个，覆盖牌堆、出牌规则、UNO 抢喊、+4 挑战、机器人自博弈、快照脱敏、TCP 协议、快照到 UI 的映射。
+
+## 3. 关键不变量
+
+1. **房主权威**：`GameViewModel` 跑引擎；`GuestViewModel` 不跑规则，只映射快照。
+2. **脱敏快照**：`UnoEngine.snapshot(viewerSeat)` 只给收件人自己的手牌；其他人的手牌只有张数；牌堆内容不下发；`sourceHadMatchingColor` 永不下发。
+3. **UNO 抢喊**：`hand.size == 1 && !calledUno` 时进入可抢喊状态。自己的 UNO 按钮在屏幕中央；别人的整个头像框变红、盖半透明 UNO 水印，整块可点抢喊（没有额外小按钮和感叹号）。抢喊成功目标抽 2；已喊过则红色状态消失。按钮和红色抢喊状态都不受飞牌动画影响，不会跟着动画闪烁；动画期间点自己的 UNO 立即生效（只改状态、不打断动画），点抢喊则排队到当前动画播完后结算。
+4. **最后一张必须喊 UNO**：`playCard` 在 `hand.size == 1 && !calledUno` 时返回 `MUST_CALL_UNO`。
+5. **+4 挑战**：出 +4 后 `challenge != null`，牌局暂停；`challenge.penalty` 是累计罚抽（普通 +4 为 4，叠在 +2 链上为链总值 + 4）。接受则目标抽 `penalty`、挑战成功让出牌者抽 `penalty`、挑战失败目标抽 `penalty + 2`。超时按接受处理。
+6. **两人局反转 = 禁止**：`direction` 反转后当前玩家继续出牌。
+7. **座位重映射**：等待室客人退出会留连接座位空号；开局时 `MultiplayerController` 把游戏座位压紧成 0..n，`connectionSeat` 只用于 TCP 发送。
+8. **圆桌布局**：牌桌是 `TableShape` 画出的真正椭圆，外圈木质包边 + 绿色台呢；`GameScreen.SeatRing` 把最多 12 个玩家按同一椭圆角度排开，座位环向内缩 13dp（正好到木边与台呢交界），四周离桌边距离一致；自己固定在正下方，>8 人时自动切换紧凑座位卡，避免遮住手牌。
+9. **飞牌动画阻塞**：`GameViewModel.playFlights` / `GuestViewModel` 队列按顺序播放 `CardFlightUi`；播放期间 `GameUi.animating=true`，本地/远程操作被忽略，机器人 `drive()` 和 UNO/挑战计时器都会等待动画结束。出牌起飞的瞬间必须用 `applyVisualPlay` 从手牌和座位张数里移除该牌，不能“飞出去的同时还留在手里”。
+10. **手牌堆叠**：手牌按 `step` 横向偏移叠放，只露出左侧一条；`UnoCardFace` 左上角始终画白色小牌值，保证堆叠时仍能识别。其他玩家的牌数也用缩小的牌背叠放显示（`CardCountStack`），不再显示「x 张牌」文字；牌背按真实牌背缩小绘制（白边+深色底+红圈+UNO），只有最上面一张画完整图案，下面几张只露白边；剩一张时牌背带金边。
+11. **牌桌日志**：`GameViewModel` / `GuestViewModel` 维护跨局 `sessionLog`，`GameScreen.ActionLogPanel` 在左上角以半透明黑色浮层展示，收起时只留标题，展开后自动滚到最后一行。
+12. **叠牌规则**：`+2` 不再立即结算，而是 `pendingDraw += 2` 并把回合交给下家；下家可以出任意颜色的 `+2`（继续累加）或 `+4`（结束链条并进入挑战），否则 `drawCard` 摸走 `pendingDraw` 张并被跳过。`playableIndices` 在 `pendingDraw > 0` 时只返回 +2/+4，非罚抽牌不可出。机器人由 `UnoBot.decide` 里的罚抽分支处理。
+
+## 4. 代码地图
+
+| 文件 | 职责 |
+|---|---|
+| `engine/Cards.kt` | 牌、标准牌堆、出牌合法性 |
+| `engine/UnoEngine.kt` | 状态机、UNO、+4、发牌、快照 |
+| `engine/UnoBot.kt` | 机器人出牌、抢喊、挑战概率 |
+| `net/WifiDirectController.kt` | WiFi Direct 建组、DNS-SD 广播/搜索 |
+| `net/Protocol.kt` | 一行 JSON 协议 |
+| `net/UnoServer.kt` | 房主 TCP 服务 |
+| `net/UnoClient.kt` | 客人 TCP 连接 |
+| `net/MultiplayerController.kt` | 房间/等待室/座位映射/广播/动作路由 |
+| `GameViewModel.kt` | 单机与房主驱动、机器人循环、UNO 窗口、挑战超时 |
+| `GuestViewModel.kt` | 客人快照映射与上行操作 |
+| `ui/GameScreen.kt` | 圆桌座位、飞牌动画、堆叠手牌、可展开日志、UNO 按钮、挑战弹窗、终局面板 |
+| `ui/CardFlight.kt` | 飞牌动画模型、方向、时长与事件映射 |
+| `ui/UiState.kt` | `GameUi` 与快照解析 |
+| `ui/GameTexts.kt` | 日志/错误/难度/颜色文案 |
+| `ui/CardView.kt` | 纯 Compose 牌面绘制 |
+
+## 5. i18n
+
+- 用户可见文案在 `res/values/strings.xml`（英文）与 `res/values-zh/strings.xml`（中文）。
+- Compose 用 `stringResource`；非 Compose 代码用 `i18n/tr(R.string.xxx, args...)`。
+- 引擎不拼用户文案，只产出 `UnoEvent`；日志由 `ui/GameTexts.kt` 本地化。
+- 新增 `R.string` 时两种语言都要补。
+
+## 6. 调试 / 真机检查
+
+仅 debug 包注册以下广播：
+
+```bash
+adb shell am broadcast -a com.hfq.uno.DEBUG_ONE_BOT    # 让 1 号座位剩一张且不喊 UNO
+adb shell am broadcast -a com.hfq.uno.DEBUG_ONE_SELF   # 让自己剩一张，屏幕中央出现 UNO
+adb shell am broadcast -a com.hfq.uno.DEBUG_CHALLENGE  # 强制弹出 +4 挑战
+adb shell am broadcast -a com.hfq.uno.DEBUG_ROUND_OVER # 强制本局结束
+adb shell am broadcast -a com.hfq.uno.DEBUG_WILD        # 把手牌换成 WILD 和 +4，检查万能牌样式
+adb shell am broadcast -a com.hfq.uno.DEBUG_PENALTY     # 强制自己接到 +2 罚抽链，检查叠牌 UI
+```
+
+界面状态用 `uiautomator dump` + 文本找 bounds，不要硬编码旧坐标。
+
+## 7. 已知取舍
+
+- 不落盘牌局；进程重启回大厅。
+- 挑战超时 18 秒、UNO 抢喊窗口 6.5 秒，均由房主计时并广播结果。
+- 机器人动作间隔由 `UnoBot.thinkDelayMs()` 决定：轻松/标准 0.5s±0.2s，高手 0.4s±0.15s；不随人数变化。
+- 客人点「下一局」会请求房主开新局。
+- 机器人接管断线客人座位，不弹额外提示。

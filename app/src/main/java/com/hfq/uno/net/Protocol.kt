@@ -1,0 +1,95 @@
+package com.hfq.uno.net
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 联机消息：一行一个 JSON。
+ *
+ * 客人 → 房主：join / play / draw / pass / uno / challenge / nextRound
+ * 房主 → 客人：welcome / room / start / state / kick / ping
+ *
+ * 座位由 TCP 连接绑定，客人动作不需要带自己的座位号。
+ */
+object Protocol {
+    const val TYPE_JOIN = "join"
+    const val TYPE_PLAY = "play"
+    const val TYPE_DRAW = "draw"
+    const val TYPE_PASS = "pass"
+    const val TYPE_UNO = "uno"
+    const val TYPE_CHALLENGE = "challenge"
+    const val TYPE_NEXT_ROUND = "nextRound"
+
+    const val TYPE_WELCOME = "welcome"
+    const val TYPE_ROOM = "room"
+    const val TYPE_START = "start"
+    const val TYPE_STATE = "state"
+    const val TYPE_KICK = "kick"
+    const val TYPE_PING = "ping"
+
+    private fun envelope(type: String): JSONObject = JSONObject().put("t", type)
+
+    fun join(name: String, avatar: String): String = envelope(TYPE_JOIN)
+        .put("name", name)
+        .put("avatar", avatar)
+        .line()
+
+    fun play(cardIndex: Int, color: String?): String = envelope(TYPE_PLAY)
+        .put("index", cardIndex)
+        .also { if (color != null) it.put("color", color) }
+        .line()
+
+    fun draw(): String = envelope(TYPE_DRAW).line()
+
+    fun pass(): String = envelope(TYPE_PASS).line()
+
+    /** target = 自己座位时表示自己喊 UNO；目标为别人时表示抢喊。 */
+    fun uno(targetSeat: Int): String = envelope(TYPE_UNO).put("target", targetSeat).line()
+
+    fun challenge(accept: Boolean): String = envelope(TYPE_CHALLENGE)
+        .put("accept", accept)
+        .line()
+
+    fun nextRound(): String = envelope(TYPE_NEXT_ROUND).line()
+
+    fun welcome(seat: Int, room: JSONObject): String = envelope(TYPE_WELCOME)
+        .put("seat", seat)
+        .put("room", room)
+        .line()
+
+    fun room(players: JSONArray): String = envelope(TYPE_ROOM).put("players", players).line()
+
+    fun start(seat: Int, config: JSONObject, players: JSONArray): String = envelope(TYPE_START)
+        .put("seat", seat)
+        .put("config", config)
+        .put("players", players)
+        .line()
+
+    fun state(snapshot: String): String = envelope(TYPE_STATE).put("state", snapshot).line()
+
+    fun kick(reason: String): String = envelope(TYPE_KICK).put("reason", reason).line()
+
+    fun ping(): String = envelope(TYPE_PING).line()
+
+    fun roomPlayer(seat: Int, name: String, avatar: String, isHost: Boolean, isBot: Boolean): JSONObject =
+        JSONObject()
+            .put("seat", seat)
+            .put("name", name)
+            .put("avatar", avatar)
+            .put("host", isHost)
+            .put("bot", isBot)
+
+    fun configJson(playerCount: Int, startingHand: Int, difficulty: String): JSONObject = JSONObject()
+        .put("playerCount", playerCount)
+        .put("startingHand", startingHand)
+        .put("difficulty", difficulty)
+
+    fun decode(line: String): JSONObject? = runCatching {
+        val obj = JSONObject(line)
+        if (obj.optString("t").isEmpty()) null else obj
+    }.getOrNull()
+
+    fun typeOf(msg: JSONObject): String = msg.optString("t")
+
+    private fun JSONObject.line(): String = toString().replace("\n", " ") + "\n"
+}

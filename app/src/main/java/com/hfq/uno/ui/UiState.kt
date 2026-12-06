@@ -1,0 +1,194 @@
+package com.hfq.uno.ui
+
+import com.hfq.uno.engine.Difficulty
+import com.hfq.uno.engine.RoundPhase
+import com.hfq.uno.engine.UnoCard
+import com.hfq.uno.engine.UnoColor
+import com.hfq.uno.engine.UnoEvent
+import com.hfq.uno.engine.UnoType
+import com.hfq.uno.engine.UnoConfig
+import com.hfq.uno.engine.isCardPlayable
+import com.hfq.uno.engine.isPenaltyCard
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class Screen { LOBBY, GAME }
+
+data class PlayerUi(
+    val seat: Int,
+    val name: String,
+    val avatar: String,
+    val isHuman: Boolean,
+    val cardCount: Int,
+    val calledUno: Boolean,
+    val roundWins: Int,
+    val connected: Boolean,
+    val isMe: Boolean,
+    val isTurn: Boolean,
+    val lastPlayed: UnoCard? = null,
+) {
+    val needsUnoCall: Boolean get() = cardCount == 1 && !calledUno
+    val isBot: Boolean get() = !isHuman
+}
+
+data class ChallengeUi(
+    val sourceSeat: Int,
+    val targetSeat: Int,
+    val sourceName: String,
+    val targetName: String,
+    val previousColor: UnoColor,
+    val chosenColor: UnoColor,
+    val penalty: Int = 4,
+)
+
+data class GameUi(
+    val screen: Screen = Screen.LOBBY,
+    val config: UnoConfig = UnoConfig(),
+    val players: List<PlayerUi> = emptyList(),
+    val mySeat: Int = 0,
+    val myHand: List<UnoCard> = emptyList(),
+    val topCard: UnoCard? = null,
+    val currentColor: UnoColor = UnoColor.RED,
+    val currentSeat: Int = 0,
+    val direction: Int = 1,
+    val drawPileCount: Int = 0,
+    val discardCount: Int = 0,
+    val playableIndices: Set<Int> = emptySet(),
+    val afterDrawSeat: Int = -1,
+    val afterDrawCardIndex: Int = -1,
+    val pendingDraw: Int = 0,
+    val challenge: ChallengeUi? = null,
+    val roundNumber: Int = 0,
+    val roundOver: Boolean = false,
+    val winnerSeat: Int = -1,
+    val rawEvents: List<UnoEvent> = emptyList(),
+    val log: List<String> = emptyList(),
+    val multiplayer: Boolean = false,
+    val guest: Boolean = false,
+    val busy: Boolean = false,
+    val animating: Boolean = false,
+    val flight: CardFlightUi? = null,
+    val toast: String? = null,
+) {
+    val myPlayer: PlayerUi? get() = players.firstOrNull { it.seat == mySeat }
+    val isMyTurn: Boolean get() = currentSeat == mySeat && !roundOver && challenge == null
+    val needsMyUnoCall: Boolean get() = myPlayer?.needsUnoCall == true && !roundOver
+    val canDraw: Boolean get() = isMyTurn && afterDrawSeat != mySeat && !animating
+    /** 当前玩家需要接住的累计罚抽。 */
+    val penaltyPending: Boolean get() = pendingDraw > 0
+    val canPass: Boolean get() = isMyTurn && afterDrawSeat == mySeat && !animating
+    val canRespondChallenge: Boolean get() = challenge?.targetSeat == mySeat && !roundOver && !animating
+    val winnerName: String get() = players.firstOrNull { it.seat == winnerSeat }?.name.orEmpty()
+    val opponentPlayers: List<PlayerUi>
+        get() = players.filter { it.seat != mySeat }
+}
+
+/** 把房主下发的脱敏快照映射成界面状态；客人端不需要本地引擎。 */
+fun gameUiFromSnapshot(
+    obj: JSONObject,
+    mySeat: Int,
+    multiplayer: Boolean = true,
+    guest: Boolean = false,
+): GameUi {
+    val configObj = obj.optJSONObject("config") ?: JSONObject()
+    val difficulty = runCatching {
+        Difficulty.valueOf(configObj.optString("difficulty", Difficulty.NORMAL.name))
+    }.getOrDefault(Difficulty.NORMAL)
+    val config = UnoConfig(
+        playerCount = configObj.optInt("playerCount", 4).coerceIn(2, 12),
+        startingHand = configObj.optInt("startingHand", 7),
+        difficulty = difficulty,
+    )
+    val currentSeat = obj.optInt("currentSeat", 0)
+    val players = ArrayList<PlayerUi>()
+    val playerArray = obj.optJSONArray("players") ?: JSONArray()
+    for (i in 0 until playerArray.length()) {
+        val p = playerArray.optJSONObject(i) ?: continue
+        val seat = p.optInt("seat", i)
+        val count = p.optInt("count", 0)
+        players += PlayerUi(
+            seat = seat,
+            name = p.optString("name"),
+            avatar = p.optString("avatar"),
+            isHuman = p.optBoolean("isHuman"),
+            cardCount = count,
+            calledUno = p.optBoolean("calledUno"),
+            roundWins = p.optInt("roundWins"),
+            connected = p.optBoolean("connected", true),
+            isMe = seat == mySeat,
+            isTurn = seat == currentSeat,
+        )
+    }
+    players.sortBy { it.seat }
+
+    val myRaw = playerArray.let { arr ->
+        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            .firstOrNull { it.optInt("seat") == mySeat }
+    }
+    val myHand = ArrayList<UnoCard>()
+    myRaw?.optJSONArray("hand")?.let { arr ->
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let { myHand += UnoCard.fromJson(it) }
+        }
+    }
+    val playable = LinkedHashSet<Int>()
+    myRaw?.optJSONArray("playable")?.let { arr ->
+        for (i in 0 until arr.length()) playable += arr.optInt(i)
+    }
+    val top = (obj.optJSONObject("top") ?: JSONObject()).takeIf { it.has("t") }?.let(UnoCard::fromJson)
+    val currentColor = UnoColor.fromName(obj.optString("currentColor"))
+    val pendingDraw = obj.optInt("pendingDraw", 0)
+    val indices = if (playable.isEmpty() && top != null) {
+        myHand.indices.filterTo(LinkedHashSet()) { i ->
+            if (pendingDraw > 0) isPenaltyCard(myHand[i]) else isCardPlayable(myHand[i], top, currentColor)
+        }
+    } else {
+        playable
+    }
+    val challengeObj = obj.optJSONObject("challenge")
+    val challenge = challengeObj?.let {
+        val source = it.optInt("source")
+        val target = it.optInt("target")
+        ChallengeUi(
+            sourceSeat = source,
+            targetSeat = target,
+            sourceName = players.firstOrNull { p -> p.seat == source }?.name.orEmpty(),
+            targetName = players.firstOrNull { p -> p.seat == target }?.name.orEmpty(),
+            previousColor = UnoColor.fromName(it.optString("previousColor")),
+            chosenColor = UnoColor.fromName(it.optString("chosenColor")),
+            penalty = it.optInt("penalty", 4),
+        )
+    }
+    val events = ArrayList<UnoEvent>()
+    obj.optJSONArray("events")?.let { arr ->
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let { e -> UnoEvent.fromJson(e)?.let(events::add) }
+        }
+    }
+    val phase = runCatching { RoundPhase.valueOf(obj.optString("phase")) }
+        .getOrDefault(RoundPhase.ROUND_OVER)
+    return GameUi(
+        screen = Screen.GAME,
+        config = config,
+        players = players,
+        mySeat = mySeat,
+        myHand = myHand,
+        topCard = top,
+        currentColor = currentColor,
+        currentSeat = currentSeat,
+        direction = obj.optInt("direction", 1),
+        drawPileCount = obj.optInt("drawCount"),
+        discardCount = obj.optInt("discardCount"),
+        playableIndices = indices,
+        afterDrawSeat = obj.optInt("afterDrawSeat", -1),
+        afterDrawCardIndex = obj.optInt("afterDrawCardIndex", -1),
+        pendingDraw = pendingDraw,
+        challenge = challenge,
+        roundNumber = obj.optInt("round", 1),
+        roundOver = phase == RoundPhase.ROUND_OVER,
+        winnerSeat = obj.optInt("winnerSeat", -1),
+        rawEvents = events,
+        multiplayer = multiplayer,
+        guest = guest,
+    )
+}

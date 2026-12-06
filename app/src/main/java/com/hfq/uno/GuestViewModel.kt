@@ -1,0 +1,228 @@
+package com.hfq.uno
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.hfq.uno.engine.Difficulty
+import com.hfq.uno.engine.UnoColor
+import com.hfq.uno.net.Mp
+import com.hfq.uno.net.MpGuestBridge
+import com.hfq.uno.ui.CardFlightTiming
+import com.hfq.uno.ui.CardFlightUi
+import com.hfq.uno.ui.GameUi
+import com.hfq.uno.ui.PlayerUi
+import com.hfq.uno.ui.Screen
+import com.hfq.uno.ui.flightsFromEvents
+import com.hfq.uno.ui.formatEvent
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import com.hfq.uno.ui.gameUiFromSnapshot
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** 联机客人端：不跑引擎，只把房主的脱敏快照映射成界面，并把操作原样上行。 */
+class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
+    var ui by mutableStateOf(GameUi())
+        private set
+
+    private val mp = Mp.get(app)
+    private var mySeat = 0
+    private var baseUi = GameUi()
+    private var currentFlight: CardFlightUi? = null
+    private var animating = false
+    private val flightQueue = ArrayDeque<CardFlightUi>()
+    private var flightJob: Job? = null
+    private var flightIdSeq = 0L
+    private var seenRound = -1
+    private var seenEventTotal = 0
+    private val catchQueuedSeats = HashSet<Int>()
+    private val sessionLog = ArrayDeque<String>()
+
+    init {
+        mp.guestBridge = this
+    }
+
+    fun ensureBridge() {
+        mp.guestBridge = this
+    }
+
+    override fun onWelcome(seat: Int, room: JSONObject) {
+        mySeat = seat
+        mp.guestRoomUpdated(room.optJSONArray("players") ?: JSONArray())
+    }
+
+    override fun onRoomUpdate(players: JSONArray) {
+        mp.guestRoomUpdated(players)
+    }
+
+    override fun onStartGame(seat: Int, config: JSONObject, players: JSONArray) {
+        mySeat = seat
+        val difficulty = runCatching {
+            Difficulty.valueOf(config.optString("difficulty", Difficulty.NORMAL.name))
+        }.getOrDefault(Difficulty.NORMAL)
+        val playerUis = ArrayList<PlayerUi>()
+        for (i in 0 until players.length()) {
+            val p = players.optJSONObject(i) ?: continue
+            val s = p.optInt("seat", i)
+            playerUis += PlayerUi(
+                seat = s,
+                name = p.optString("name"),
+                avatar = p.optString("avatar"),
+                isHuman = !p.optBoolean("bot"),
+                cardCount = 0,
+                calledUno = false,
+                roundWins = 0,
+                connected = true,
+                isMe = s == seat,
+                isTurn = false,
+            )
+        }
+        playerUis.sortBy { it.seat }
+        flightJob?.cancel()
+        flightJob = null
+        flightQueue.clear()
+        currentFlight = null
+        animating = false
+        seenRound = -1
+        seenEventTotal = 0
+        sessionLog.clear()
+        baseUi = GameUi(
+            screen = Screen.GAME,
+            config = com.hfq.uno.engine.UnoConfig(
+                playerCount = config.optInt("playerCount", playerUis.size).coerceIn(2, 12),
+                startingHand = config.optInt("startingHand", 7),
+                difficulty = difficulty,
+            ),
+            players = playerUis,
+            mySeat = seat,
+            multiplayer = true,
+            guest = true,
+        )
+        ui = baseUi
+    }
+
+    override fun onState(snapshot: String) {
+        if (ui.screen != Screen.GAME) return
+        val obj = runCatching { JSONObject(snapshot) }.getOrNull() ?: return
+        val parsed = gameUiFromSnapshot(obj, mySeat, multiplayer = true, guest = true)
+        val total = obj.optInt("eventTotal", parsed.rawEvents.size)
+        val newCount = if (parsed.roundNumber == seenRound) {
+            (total - seenEventTotal).coerceAtLeast(0)
+        } else {
+            total
+        }
+        val newEvents = parsed.rawEvents.takeLast(newCount.coerceAtMost(parsed.rawEvents.size))
+        if (parsed.roundNumber != seenRound && sessionLog.isNotEmpty()) sessionLog.addLast("")
+        newEvents.forEach { sessionLog.addLast(formatEvent(parsed.players, it)) }
+        while (sessionLog.size > 300) sessionLog.removeFirst()
+        seenRound = parsed.roundNumber
+        seenEventTotal = total
+        val flights = flightsFromEvents(newEvents) { ++flightIdSeq }
+        flightQueue.addAll(flights)
+        if (flightQueue.isEmpty() && flightJob == null) animating = false
+        baseUi = parsed.copy(log = sessionLog.toList(), toast = ui.toast)
+        render()
+        startFlightJob()
+    }
+
+    private fun render() {
+        ui = baseUi.copy(
+            toast = ui.toast,
+            animating = animating,
+            flight = currentFlight,
+        )
+    }
+
+    private fun startFlightJob() {
+        if (flightJob != null) return
+        flightJob = viewModelScope.launch {
+            while (flightQueue.isNotEmpty()) {
+                currentFlight = flightQueue.removeFirst()
+                animating = true
+                render()
+                delay(CardFlightTiming.durationMs(currentFlight!!))
+            }
+            currentFlight = null
+            animating = false
+            render()
+            flightJob = null
+        }
+    }
+
+    override fun onKicked(reason: String) {
+        flightJob?.cancel()
+        flightJob = null
+        flightQueue.clear()
+        currentFlight = null
+        animating = false
+        sessionLog.clear()
+        baseUi = GameUi()
+        ui = baseUi
+    }
+
+    fun playCard(index: Int, color: UnoColor? = null) {
+        if (animating) return
+        if (!mp.guestPlay(index, color?.name)) {
+            ui = ui.copy(toast = com.hfq.uno.i18n.tr(R.string.net_disconnected))
+        }
+    }
+
+    fun drawCard() {
+        if (animating) return
+        mp.guestDraw()
+    }
+
+    fun pass() {
+        if (animating) return
+        mp.guestPass()
+    }
+
+    fun callUno() {
+        // 飞行动画期间也允许立即发送，避免按钮可点时反而点不动。
+        mp.guestUno(mySeat)
+    }
+
+    fun catchUno(targetSeat: Int) {
+        if (catchQueuedSeats.contains(targetSeat)) return
+        if (!animating) {
+            mp.guestUno(targetSeat)
+            return
+        }
+        catchQueuedSeats += targetSeat
+        viewModelScope.launch {
+            while (animating) delay(40)
+            catchQueuedSeats -= targetSeat
+            val target = ui.players.getOrNull(targetSeat)
+            if (target?.needsUnoCall == true) mp.guestUno(targetSeat)
+        }
+    }
+
+    fun respondChallenge(challengeIt: Boolean) {
+        if (animating) return
+        // 先本地收起挑战弹窗，别挡住随后飞进来的罚抽牌，并临时锁住操作。
+        baseUi = baseUi.copy(challenge = null)
+        animating = true
+        render()
+        mp.guestChallenge(accept = !challengeIt)
+    }
+
+    fun nextRound() {
+        if (animating) return
+        mp.guestNextRound()
+    }
+
+    fun leave() {
+        flightJob?.cancel()
+        flightJob = null
+        flightQueue.clear()
+        currentFlight = null
+        animating = false
+        mp.guestLeave()
+        baseUi = GameUi()
+        ui = baseUi
+    }
+}
