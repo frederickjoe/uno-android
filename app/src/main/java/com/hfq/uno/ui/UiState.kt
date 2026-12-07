@@ -69,6 +69,10 @@ data class GameUi(
     val animating: Boolean = false,
     val flight: CardFlightUi? = null,
     val toast: String? = null,
+    /** 每次有人喊 UNO 自增，用于触发全屏特效。 */
+    val unoBurstId: Long = 0L,
+    /** 喊 UNO 的座位，特效从这个位置飞向桌子中心。 */
+    val unoBurstSeat: Int = -1,
 ) {
     val myPlayer: PlayerUi? get() = players.firstOrNull { it.seat == mySeat }
     val isMyTurn: Boolean get() = currentSeat == mySeat && !roundOver && challenge == null

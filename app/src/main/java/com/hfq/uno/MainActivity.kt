@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
                 "com.hfq.uno.DEBUG_ROUND_OVER" -> vm.debugFinishRound()
                 "com.hfq.uno.DEBUG_WILD" -> vm.debugGiveWildCards()
                 "com.hfq.uno.DEBUG_PENALTY" -> vm.debugForcePenalty()
+                "com.hfq.uno.DEBUG_UNO_BURST" ->
+                    vm.debugUnoBurst(intent.getIntExtra("seat", 0))
             }
         }
     }
@@ -80,6 +82,7 @@ class MainActivity : ComponentActivity() {
                 addAction("com.hfq.uno.DEBUG_ROUND_OVER")
                 addAction("com.hfq.uno.DEBUG_WILD")
                 addAction("com.hfq.uno.DEBUG_PENALTY")
+                addAction("com.hfq.uno.DEBUG_UNO_BURST")
             }
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(debugReceiver, filter, Context.RECEIVER_EXPORTED)

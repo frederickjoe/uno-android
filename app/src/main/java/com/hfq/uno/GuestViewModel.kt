@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hfq.uno.engine.Difficulty
 import com.hfq.uno.engine.UnoColor
+import com.hfq.uno.engine.UnoEvent
 import com.hfq.uno.net.Mp
 import com.hfq.uno.net.MpGuestBridge
 import com.hfq.uno.ui.CardFlightTiming
@@ -39,6 +40,8 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     private var flightIdSeq = 0L
     private var seenRound = -1
     private var seenEventTotal = 0
+    private var unoBurstSeq = 0L
+    private var unoBurstSeat = -1
     private val catchQueuedSeats = HashSet<Int>()
     private val sessionLog = ArrayDeque<String>()
 
@@ -89,6 +92,8 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         animating = false
         seenRound = -1
         seenEventTotal = 0
+        unoBurstSeq = 0L
+        unoBurstSeat = -1
         sessionLog.clear()
         baseUi = GameUi(
             screen = Screen.GAME,
@@ -109,6 +114,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         if (ui.screen != Screen.GAME) return
         val obj = runCatching { JSONObject(snapshot) }.getOrNull() ?: return
         val parsed = gameUiFromSnapshot(obj, mySeat, multiplayer = true, guest = true)
+        val firstSnapshot = seenRound < 0
         val total = obj.optInt("eventTotal", parsed.rawEvents.size)
         val newCount = if (parsed.roundNumber == seenRound) {
             (total - seenEventTotal).coerceAtLeast(0)
@@ -117,14 +123,26 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         }
         val newEvents = parsed.rawEvents.takeLast(newCount.coerceAtMost(parsed.rawEvents.size))
         if (parsed.roundNumber != seenRound && sessionLog.isNotEmpty()) sessionLog.addLast("")
-        newEvents.forEach { sessionLog.addLast(formatEvent(parsed.players, it)) }
+        newEvents.forEach {
+            sessionLog.addLast(formatEvent(parsed.players, it))
+            // 首次快照会把历史事件当“新事件”，别再重播以前的 UNO 特效。
+            if (!firstSnapshot && it is UnoEvent.UnoCalled) {
+                unoBurstSeq++
+                unoBurstSeat = it.seat
+            }
+        }
         while (sessionLog.size > 300) sessionLog.removeFirst()
         seenRound = parsed.roundNumber
         seenEventTotal = total
         val flights = flightsFromEvents(newEvents) { ++flightIdSeq }
         flightQueue.addAll(flights)
         if (flightQueue.isEmpty() && flightJob == null) animating = false
-        baseUi = parsed.copy(log = sessionLog.toList(), toast = ui.toast)
+        baseUi = parsed.copy(
+            log = sessionLog.toList(),
+            toast = ui.toast,
+            unoBurstId = unoBurstSeq,
+            unoBurstSeat = unoBurstSeat,
+        )
         render()
         startFlightJob()
     }

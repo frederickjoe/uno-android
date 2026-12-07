@@ -1,6 +1,7 @@
 package com.hfq.uno.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,12 +50,18 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -260,6 +268,11 @@ fun GameScreen(
                     containerHeight = maxHeight,
                 )
                 CardFlightLayer(
+                    ui = ui,
+                    containerWidth = maxWidth,
+                    containerHeight = maxHeight,
+                )
+                UnoCallBurst(
                     ui = ui,
                     containerWidth = maxWidth,
                     containerHeight = maxHeight,
@@ -525,6 +538,195 @@ private fun SeatRing(
             onCatchUno = { onCatchUno(player.seat) },
         )
     }
+}
+
+/**
+ * 喊 UNO 的全屏特效：从喊话者的座位飞向桌子中心，边飞边放大，边旋转。
+ * 金色描边 + 白色轮廓 + 渐变字，再配光芒、冲击波、彩纸，整层不处理触摸。
+ */
+@Composable
+private fun UnoCallBurst(
+    ui: GameUi,
+    containerWidth: Dp,
+    containerHeight: Dp,
+) {
+    if (ui.unoBurstId <= 0L) return
+    if (ui.players.none { it.seat == ui.unoBurstSeat }) return
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(ui.unoBurstId) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(durationMillis = 1500, easing = LinearEasing))
+    }
+    val p = progress.value
+    if (p <= 0f || p >= 1f) return
+
+    val start = seatCenter(ui, containerWidth, containerHeight, ui.unoBurstSeat)
+    val targetX = containerWidth / 2
+    val targetY = containerHeight / 2 - 10.dp
+    val move = 1f - (1f - p) * (1f - p) * (1f - p)
+    val x = start.first + (targetX - start.first) * move
+    val y = start.second + (targetY - start.second) * move
+    val scale = 0.26f + 1.26f * move
+    val alpha = when {
+        p < 0.08f -> p / 0.08f
+        p < 0.58f -> 1f
+        else -> (1f - p) / 0.42f
+    }.coerceIn(0f, 1f) * 0.9f
+    val rotation = -14f + 22f * p
+
+    val density = LocalDensity.current
+    val centerPx = with(density) { Offset(x.toPx(), y.toPx()) }
+    val minPx = with(density) { minOf(containerWidth, containerHeight).toPx() }
+    val gold = Color(0xFFFFD166)
+    val accent = Color(0xFFFF5252)
+    val confetti = listOf(
+        Color(0xFFFF5252), Color(0xFFFFD54F), Color(0xFF69F0AE),
+        Color(0xFF40C4FF), Color(0xFFFFF8E1),
+    )
+
+    Canvas(Modifier.fillMaxSize()) {
+        if (minPx <= 0f) return@Canvas
+        // 背后的暖光。
+        val glowRadius = minPx * (0.12f + 0.40f * move)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(gold.copy(alpha = 0.55f), Color.Transparent),
+                center = centerPx,
+                radius = glowRadius,
+            ),
+            radius = glowRadius,
+            center = centerPx,
+            alpha = alpha,
+        )
+        // 前 35% 的白色冲击波。
+        if (p < 0.35f) {
+            val q = p / 0.35f
+            drawCircle(
+                color = Color.White,
+                radius = minPx * (0.10f + 0.52f * q),
+                center = centerPx,
+                style = Stroke(width = 7.dp.toPx() * (1f - q)),
+                alpha = alpha * (1f - q) * 0.75f,
+            )
+        }
+        // 旋转光芒。
+        val rayCount = 18
+        val inner = minPx * (0.05f + 0.24f * move)
+        val outer = minPx * (0.17f + 0.34f * move)
+        for (i in 0 until rayCount) {
+            val angle = Math.toRadians(i * 360.0 / rayCount + p * 150.0)
+            drawLine(
+                color = if (i % 2 == 0) Color(0xFFFFF3C4) else gold,
+                start = Offset(
+                    centerPx.x + (inner * cos(angle)).toFloat(),
+                    centerPx.y + (inner * sin(angle)).toFloat(),
+                ),
+                end = Offset(
+                    centerPx.x + (outer * cos(angle)).toFloat(),
+                    centerPx.y + (outer * sin(angle)).toFloat(),
+                ),
+                strokeWidth = 3.5.dp.toPx() * (1f - 0.45f * p),
+                cap = StrokeCap.Round,
+                alpha = alpha * 0.55f,
+            )
+        }
+        // 两圈扩散光环。
+        repeat(2) { k ->
+            val rp = ((p + k * 0.28f) % 1f)
+            drawCircle(
+                color = gold,
+                radius = minPx * (0.08f + 0.52f * rp),
+                center = centerPx,
+                style = Stroke(width = 3.dp.toPx() * (1f - rp)),
+                alpha = alpha * (1f - rp) * 0.7f,
+            )
+        }
+        // 彩色纸屑，向外炸开。
+        val spread = minPx * (0.08f + 0.48f * move)
+        repeat(20) { i ->
+            val angle = Math.toRadians(i * 137.5 + p * 55.0)
+            val dist = spread * (0.72f + ((i * 37) % 23) / 23f * 0.55f)
+            val px = centerPx.x + (dist * cos(angle)).toFloat()
+            val py = centerPx.y + (dist * sin(angle)).toFloat()
+            val w = (3f + (i % 4) * 1.6f).dp.toPx() * (1f - 0.25f * p)
+            rotate(degrees = i * 37f + p * 420f, pivot = Offset(px, py)) {
+                drawRect(
+                    color = confetti[i % confetti.size],
+                    topLeft = Offset(px - w / 2f, py - w * 0.35f),
+                    size = Size(w, w * 0.72f),
+                    alpha = alpha * 0.9f,
+                )
+            }
+        }
+    }
+
+    val strokeWhite = with(density) { 4.dp.toPx() }
+    val strokeGlow = with(density) { 11.dp.toPx() }
+    // 三层字：金色外发光、白色轮廓、渐变填充。
+    BurstWord(
+        x = x, y = y, scale = scale, rotation = rotation, alpha = alpha * 0.55f,
+        color = gold, strokePx = strokeGlow,
+    )
+    BurstWord(
+        x = x, y = y, scale = scale, rotation = rotation, alpha = alpha * 0.92f,
+        color = Color.White, strokePx = strokeWhite,
+    )
+    BurstWord(
+        x = x, y = y, scale = scale, rotation = rotation, alpha = alpha,
+        brush = Brush.linearGradient(
+            listOf(Color(0xFFFFFDF2), Color(0xFFFFE082), Color(0xFFFF8A65)),
+        ),
+        shadow = Shadow(Color(0xCC4A0010), Offset(0f, 7f), 18f),
+    )
+}
+
+/** UNO! 特效里的一层文字，三层叠在一起形成描边和渐变。 */
+@Composable
+private fun BurstWord(
+    x: Dp,
+    y: Dp,
+    scale: Float,
+    rotation: Float,
+    alpha: Float,
+    color: Color = Color.Unspecified,
+    brush: Brush? = null,
+    strokePx: Float? = null,
+    shadow: Shadow? = null,
+) {
+    val drawStyle = strokePx?.let { Stroke(width = it) }
+    val style = if (brush != null) {
+        TextStyle(
+            brush = brush,
+            fontSize = 84.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 1.sp,
+            drawStyle = drawStyle,
+            shadow = shadow,
+        )
+    } else {
+        TextStyle(
+            color = color,
+            fontSize = 84.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 1.sp,
+            drawStyle = drawStyle,
+            shadow = shadow,
+        )
+    }
+    Text(
+        text = "UNO!",
+        modifier = Modifier
+            .offset(x = x, y = y)
+            .graphicsLayer {
+                translationX = -size.width / 2f
+                translationY = -size.height / 2f
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+                rotationZ = rotation
+            },
+        style = style,
+    )
 }
 
 @Composable

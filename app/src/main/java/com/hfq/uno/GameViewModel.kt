@@ -67,6 +67,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private val sessionLog = ArrayDeque<String>()
     private var syncedLogRound = -1
     private var syncedLogCount = 0
+    private var unoBurstSeq = 0L
+    private var unoBurstSeen = 0
+    private var unoBurstSeat = -1
 
     fun startGame(name: String, avatar: String, playerCount: Int, difficulty: Difficulty) {
         resetRuntime()
@@ -158,6 +161,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         sessionLog.clear()
         syncedLogRound = -1
         syncedLogCount = 0
+        unoBurstSeq = 0L
+        unoBurstSeen = 0
+        unoBurstSeat = -1
     }
 
     // ---------- 本地玩家操作 ----------
@@ -281,6 +287,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     }
 
     // 仅 debug 包通过广播调用，真机检查 UNO 按钮与 +4 挑战弹窗。
+    fun debugUnoBurst(seat: Int = 0) {
+        unoBurstSeq++
+        unoBurstSeat = seat
+        refresh()
+    }
+
     fun debugGiveOneCard(seat: Int) {
         if (engine?.debugGiveOneCard(seat) == true) {
             refresh()
@@ -466,6 +478,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
 
     private fun refresh() {
         val e = engine ?: return
+        trackUnoBurst(e)
         val obj = e.snapshot(0)
         val parsed = gameUiFromSnapshot(
             obj = obj,
@@ -483,11 +496,26 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             busy = thinking || animationBusy,
             animating = animationBusy,
             flight = currentFlight,
+            unoBurstId = unoBurstSeq,
+            unoBurstSeat = unoBurstSeat,
         )
         if (!animationBusy) scheduleTimers()
         if (mpMode) {
             Mp.get(getApplication()).broadcastState { seat -> e.snapshot(seat).toString() }
         }
+    }
+
+    /** 只对新增事件里的 UnoCalled 触发特效，避免每次刷新重复播放。 */
+    private fun trackUnoBurst(e: UnoEngine) {
+        if (e.events.size < unoBurstSeen) unoBurstSeen = 0
+        for (i in unoBurstSeen until e.events.size) {
+            val event = e.events[i]
+            if (event is UnoEvent.UnoCalled) {
+                unoBurstSeq++
+                unoBurstSeat = event.seat
+            }
+        }
+        unoBurstSeen = e.events.size
     }
 
     private fun syncSessionLog(playerList: List<PlayerUi>, events: List<UnoEvent>, round: Int) {

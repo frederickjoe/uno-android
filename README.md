@@ -42,6 +42,7 @@
 </p>
 
 <p align="center">
+  <img src="docs/screenshots/uno-burst.png" width="240" alt="喊 UNO 特效">
   <img src="docs/screenshots/flight.png" width="240" alt="出牌飞行动画">
   <img src="docs/screenshots/wild.png" width="240" alt="万能牌">
   <img src="docs/screenshots/log.png" width="240" alt="可展开日志">
