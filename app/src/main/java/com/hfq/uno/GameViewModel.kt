@@ -306,6 +306,22 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         refresh()
     }
 
+    /** 仅 debug 包：模拟远端真人抢 UNO，复用 applyRemoteUno 的完整处理路径。 */
+    fun debugRemoteCatch(catcherSeat: Int = 1, targetSeat: Int = 0) {
+        val e = engine ?: return
+        if (catcherSeat == targetSeat) return
+        if (e.players.getOrNull(catcherSeat) == null) return
+        if (e.players.getOrNull(targetSeat) == null) return
+        viewModelScope.launch {
+            if (e.players[targetSeat].needsUnoCall.not()) {
+                e.debugGiveOneCard(targetSeat)
+            }
+            catchableSeats += targetSeat
+            refresh()
+            handleRemoteUno(catcherSeat, targetSeat)
+        }
+    }
+
     fun debugGiveOneCard(seat: Int) {
         if (engine?.debugGiveOneCard(seat) == true) {
             refresh()
@@ -379,8 +395,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     }
 
     override fun applyRemoteUno(seat: Int, targetSeat: Int) {
-        val e = engine ?: return
         if (!mpMode) return
+        handleRemoteUno(seat, targetSeat)
+    }
+
+    /** 联机客人的 UNO 动作落账；调试广播也复用这条路径。 */
+    private fun handleRemoteUno(seat: Int, targetSeat: Int) {
+        val e = engine ?: return
         val target = if (targetSeat < 0) seat else targetSeat
         if (target == seat) {
             // 自己喊 UNO 不受飞行动画影响，立即生效。

@@ -84,6 +84,7 @@ adb shell am broadcast -a com.hfq.uno.DEBUG_ROUND_OVER # 强制本局结束
 adb shell am broadcast -a com.hfq.uno.DEBUG_WILD        # 把手牌换成 WILD 和 +4，检查万能牌样式
 adb shell am broadcast -a com.hfq.uno.DEBUG_PENALTY     # 强制自己接到 +2 罚抽链，检查叠牌 UI
 adb shell am broadcast -a com.hfq.uno.DEBUG_UNO_BURST [--ei seat N] [--ez catch true]  # 重播喊 UNO / 抢喊特效
+adb shell am broadcast -a com.hfq.uno.DEBUG_REMOTE_CATCH [--ei catcher 1] [--ei target 0]  # 模拟远端真人抢 UNO
 ```
 
 界面状态用 `uiautomator dump` + 文本找 bounds，不要硬编码旧坐标。
