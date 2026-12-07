@@ -555,7 +555,7 @@ private fun UnoCallBurst(
     val progress = remember { Animatable(0f) }
     LaunchedEffect(ui.unoBurstId) {
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(durationMillis = 1500, easing = LinearEasing))
+        progress.animateTo(1f, tween(durationMillis = 1125, easing = LinearEasing))
     }
     val p = progress.value
     if (p <= 0f || p >= 1f) return
