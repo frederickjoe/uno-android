@@ -455,6 +455,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private suspend fun playFlights(flights: List<CardFlightUi>) {
         if (flights.isEmpty()) return
         animationBusy = true
+        val lastFlightId = flights.last().id
         // +4 挑战结算的罚抽要先把弹窗收起，否则飞行动画会被 Dialog 挡住。
         if (flights.any { it.kind == com.hfq.uno.ui.FlightKind.DRAW }) {
             ui = ui.copy(challenge = null)
@@ -469,6 +470,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         } finally {
             currentFlight = null
             animationBusy = false
+            // 动画任务被取消时不会走到后面的 refresh()，这里兜底清掉动画态，
+            // 避免界面永远停在最后一张飞牌上、所有按钮都点不了。
+            // 只清理自己最后播放的那张，别误伤已经接上的新动画。
+            if (ui.flight?.id == lastFlightId) {
+                ui = ui.copy(animating = false, flight = null)
+            }
         }
     }
 
@@ -687,6 +694,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                                 driveJob = null
                                 val before = e.events.size
                                 if (e.catchUno(catcher.seat, p.seat).ok) {
+                                    // 先把当前 catch 任务从表里摘掉：refresh() 会按 activeRisk
+                                    // 清理抢喊任务，不能让它把正在播放罚抽动画的自己取消掉。
+                                    catchJobs.remove(p.seat)
                                     // 先同步一次，让红框和抢喊特效立即生效。
                                     refresh()
                                 }
