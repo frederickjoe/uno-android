@@ -73,7 +73,7 @@ fun UnoCardFace(
             CardBack(width, height)
         } else {
             if (card.isWild) {
-                WildFace(card, width)
+                WildFace()
             } else {
                 ColoredFace(card, width)
             }
@@ -140,33 +140,37 @@ private fun ColoredFace(card: UnoCard, width: Dp) {
 }
 
 @Composable
-private fun WildFace(card: UnoCard, width: Dp) {
+private fun WildFace() {
     // 万能牌：黑色牌面，中间斜椭圆由四个颜色完整铺满。
-    Box(Modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
-            rotate(-45f) {
-                val ovalW = size.width * 1.04f
-                val ovalH = size.height * 0.50f
-                val left = (size.width - ovalW) / 2f
-                val top = (size.height - ovalH) / 2f
-                val ellipse = Path().apply {
-                    addOval(Rect(left, top, left + ovalW, top + ovalH))
-                }
-                clipPath(ellipse) {
-                    val halfW = ovalW / 2f
-                    val halfH = ovalH / 2f
-                    drawRect(UnoColors.Red, Offset(left, top), Size(halfW, halfH))
-                    drawRect(UnoColors.Yellow, Offset(left + halfW, top), Size(halfW, halfH))
-                    drawRect(UnoColors.Blue, Offset(left, top + halfH), Size(halfW, halfH))
-                    drawRect(UnoColors.Green, Offset(left + halfW, top + halfH), Size(halfW, halfH))
-                }
-                drawOval(
-                    color = UnoColors.CardWhite,
-                    topLeft = Offset(left, top),
-                    size = Size(ovalW, ovalH),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
+    WildOval(Modifier.fillMaxSize())
+}
+
+/** 万能牌的四色斜椭圆；主界面 logo 也复用这套图案。 */
+@Composable
+internal fun WildOval(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        rotate(-45f) {
+            val ovalW = size.width * 1.04f
+            val ovalH = size.height * 0.50f
+            val left = (size.width - ovalW) / 2f
+            val top = (size.height - ovalH) / 2f
+            val ellipse = Path().apply {
+                addOval(Rect(left, top, left + ovalW, top + ovalH))
             }
+            clipPath(ellipse) {
+                val halfW = ovalW / 2f
+                val halfH = ovalH / 2f
+                drawRect(UnoColors.Red, Offset(left, top), Size(halfW, halfH))
+                drawRect(UnoColors.Yellow, Offset(left + halfW, top), Size(halfW, halfH))
+                drawRect(UnoColors.Blue, Offset(left, top + halfH), Size(halfW, halfH))
+                drawRect(UnoColors.Green, Offset(left + halfW, top + halfH), Size(halfW, halfH))
+            }
+            drawOval(
+                color = UnoColors.CardWhite,
+                topLeft = Offset(left, top),
+                size = Size(ovalW, ovalH),
+                style = Stroke(width = 1.dp.toPx()),
+            )
         }
     }
 }

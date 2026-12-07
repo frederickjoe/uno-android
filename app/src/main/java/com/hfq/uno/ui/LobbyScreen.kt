@@ -37,8 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -330,27 +333,34 @@ fun LobbyScreen(
 
 @Composable
 private fun UnoLogo() {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        listOf(
-            "U" to UnoColors.Red,
-            "N" to UnoColors.Yellow,
-            "O" to UnoColors.Green,
-        ).forEach { (letter, color) ->
-            Text(
-                text = letter,
-                color = color,
-                fontSize = 44.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.SansSerif,
-                modifier = Modifier.padding(horizontal = 1.dp),
-            )
-        }
+    // 主界面 logo 做成万能牌：黑色牌面 + 四色斜椭圆 + 白色 UNO。
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        Modifier
+            .size(width = 78.dp, height = 104.dp)
+            .shadow(14.dp, shape)
+            .clip(shape)
+            .background(UnoColors.Wild)
+            .border(2.dp, Color(0xCCFFFFFF), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        WildOval(Modifier.fillMaxSize())
+        Text(
+            text = "UNO",
+            color = Color.White,
+            fontSize = 25.sp,
+            fontWeight = FontWeight.Black,
+            fontFamily = FontFamily.SansSerif,
+            letterSpacing = 1.5.sp,
+            style = TextStyle(
+                shadow = Shadow(
+                    color = Color(0xCC000000),
+                    offset = Offset(0f, 2f),
+                    blurRadius = 8f,
+                ),
+            ),
+        )
     }
-    Text(
-        text = "UNO",
-        color = UnoColors.TextPrimary.copy(alpha = 0.05f),
-        fontSize = 1.sp,
-    )
 }
 
 @Composable
