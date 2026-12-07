@@ -261,6 +261,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             if (catcherSeat == 0) showError(result.error)
             return
         }
+        // 被抢后红框要立刻消失、抢喊特效也立刻开始，不等罚抽的飞牌动画。
+        refresh()
         afterMutation(before)
     }
 
@@ -601,7 +603,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                     continue
                 }
                 val before = e.events.size
-                if (p.hand.size == 1 && !p.calledUno) e.declareUno(seat)
+                if (p.hand.size == 1 && !p.calledUno && e.declareUno(seat).ok) {
+                    // 喊完 UNO 立即同步，别让红框继续挂到出牌动画结束。
+                    refresh()
+                }
                 when (val action = b.decide(e, seat)) {
                     is BotAction.Play -> e.playCard(seat, action.index, action.color)
                     BotAction.Draw -> e.drawCard(seat)
@@ -681,7 +686,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                                 driveJob?.cancel()
                                 driveJob = null
                                 val before = e.events.size
-                                e.catchUno(catcher.seat, p.seat)
+                                if (e.catchUno(catcher.seat, p.seat).ok) {
+                                    // 先同步一次，让红框和抢喊特效立即生效。
+                                    refresh()
+                                }
                                 playFlights(flightsSince(before))
                                 refresh()
                                 drive()

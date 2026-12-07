@@ -270,6 +270,12 @@ class UnoEngineTest {
         assertTrue(e.catchUno(1, 0).ok)
         assertEquals(3, e.players[0].cardCount)
         assertFalse(e.players[0].needsUnoCall)
+        // 被抢后即使房主的 catchableSeats 还没清理，快照也必须立刻不再显示红框。
+        val caught = e.snapshot(1, catchableSeats = setOf(0))
+        val caughtP0 = caught.getJSONArray("players").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it) }.first { it.getInt("seat") == 0 }
+        }
+        assertFalse(caughtP0.getBoolean("catchable"))
     }
 
     @Test
