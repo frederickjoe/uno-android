@@ -37,7 +37,7 @@ $GRADLE -p . assembleRelease --console=plain
 5. **+4 挑战**：出 +4 后 `challenge != null`，牌局暂停；`challenge.penalty` 是累计罚抽（普通 +4 为 4，叠在 +2 链上为链总值 + 4）。接受则目标抽 `penalty`、挑战成功让出牌者抽 `penalty`、挑战失败目标抽 `penalty + 2`。超时按接受处理。
 6. **两人局反转 = 禁止**：`direction` 反转后当前玩家继续出牌。
 7. **座位重映射**：等待室客人退出会留连接座位空号；开局时 `MultiplayerController` 把游戏座位压紧成 0..n，`connectionSeat` 只用于 TCP 发送。
-8. **圆桌布局**：牌桌是 `TableShape` 画出的真正椭圆，外圈木质包边 + 绿色台呢；`GameScreen.SeatRing` 把最多 12 个玩家按同一椭圆角度排开，座位环向内缩 13dp（正好到木边与台呢交界），四周离桌边距离一致；自己固定在正下方，>8 人时自动切换紧凑座位卡，避免遮住手牌。获胜数不再写进头像框内部（会把框撑高），而是用右上角圆润的金色五角星 badge `WinsBadge` 展示（白色数字居中），不参与框的高度计算。
+8. **圆桌布局**：牌桌是 `TableShape` 画出的真正椭圆，外圈木质包边 + 绿色台呢；`GameScreen.SeatRing` 把最多 12 个玩家按同一椭圆角度排开，座位环向内缩 13dp（正好到木边与台呢交界），四周离桌边距离一致；自己固定在正下方；所有人数统一使用同一套小尺寸座位卡（54x56dp，即原 10 人桌的大小），不随人数放大缩小，这样 2 人局和 12 人局的头像框尺寸一致。获胜数不再写进头像框内部（会把框撑高），而是用右上角圆润的金色五角星 badge `WinsBadge` 展示（白色数字居中），不参与框的高度计算。
 9. **飞牌动画阻塞**：`GameViewModel.playFlights` / `GuestViewModel` 队列按顺序播放 `CardFlightUi`；播放期间 `GameUi.animating=true`，本地/远程操作被忽略，机器人 `drive()` 和 UNO/挑战计时器都会等待动画结束。出牌起飞的瞬间必须用 `applyVisualPlay` 从手牌和座位张数里移除该牌，不能“飞出去的同时还留在手里”。
 10. **手牌堆叠**：手牌按 `step` 横向偏移叠放，只露出左侧一条；`UnoCardFace` 左上角始终画白色小牌值，保证堆叠时仍能识别。其他玩家的牌数也用缩小的牌背叠放显示（`CardCountStack`），不再显示「x 张牌」文字；牌背按真实牌背缩小绘制（白边+深色底+红圈+UNO），只有最上面一张画完整图案，下面几张只露白边；剩一张时牌背带金边。
 11. **牌桌日志**：`GameViewModel` / `GuestViewModel` 维护跨局 `sessionLog`，`GameScreen.ActionLogPanel` 在左上角以半透明黑色浮层展示，收起时只留标题，展开后自动滚到最后一行。

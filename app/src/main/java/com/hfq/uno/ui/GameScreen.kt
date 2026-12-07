@@ -465,24 +465,23 @@ private fun TopBar(ui: GameUi, onLeave: () -> Unit) {
 }
 
 private data class RingGeometry(
-    val compact: Boolean,
     val seatW: Dp,
     val seatH: Dp,
     val radiusX: Dp,
     val radiusY: Dp,
 )
 
-private fun ringGeometry(ui: GameUi, containerWidth: Dp, containerHeight: Dp): RingGeometry {
-    val compact = ui.players.size > 8
-    val seatW = if (compact) 54.dp else 72.dp
-    val seatH = if (compact) 56.dp else 74.dp
+private fun ringGeometry(containerWidth: Dp, containerHeight: Dp): RingGeometry {
+    // 不论几人局都用同一套小尺寸座位卡（10 人桌的大小），避免人数变化时头像框忽大忽小。
+    val seatW = 54.dp
+    val seatH = 56.dp
     // 牌桌是 94% 宽、93% 高的椭圆；座位环按同一椭圆内缩，四周留出一样的间距。
     val tableRx = containerWidth * 0.47f
     val tableRy = containerHeight * 0.465f
     val gap = 13.dp
     val radiusX = (tableRx - seatW / 2 - gap).coerceAtLeast(40.dp)
     val radiusY = (tableRy - seatH / 2 - gap).coerceAtLeast(40.dp)
-    return RingGeometry(compact, seatW, seatH, radiusX, radiusY)
+    return RingGeometry(seatW, seatH, radiusX, radiusY)
 }
 
 /** 某个座位在圆桌上的中心点。自己固定在正下方。 */
@@ -493,7 +492,7 @@ private fun seatCenter(
     seat: Int,
 ): Pair<Dp, Dp> {
     val count = ui.players.size.coerceAtLeast(1)
-    val geometry = ringGeometry(ui, containerWidth, containerHeight)
+    val geometry = ringGeometry(containerWidth, containerHeight)
     val relative = ((seat - ui.mySeat) % count + count) % count
     val angle = Math.toRadians(90.0 + 360.0 * relative / count)
     val x = containerWidth / 2 + geometry.radiusX * cos(angle).toFloat()
@@ -510,12 +509,11 @@ private fun SeatRing(
 ) {
     val count = ui.players.size
     if (count == 0) return
-    val geometry = ringGeometry(ui, containerWidth, containerHeight)
+    val geometry = ringGeometry(containerWidth, containerHeight)
     ui.players.forEach { player ->
         val (centerX, centerY) = seatCenter(ui, containerWidth, containerHeight, player.seat)
         PlayerChip(
             player = player,
-            compact = geometry.compact,
             catchable = !player.isMe && player.needsUnoCall &&
                 ui.challenge == null && !ui.roundOver,
             modifier = Modifier
@@ -619,13 +617,12 @@ private fun CardFlightLayer(
 @Composable
 private fun CardCountStack(
     count: Int,
-    compact: Boolean,
     highlight: Boolean,
     modifier: Modifier = Modifier,
 ) {
     if (count <= 0) return
-    val cardW = if (compact) 12.dp else 16.dp
-    val cardH = if (compact) 16.dp else 22.dp
+    val cardW = 12.dp
+    val cardH = 16.dp
     BoxWithConstraints(
         modifier.height(cardH),
         contentAlignment = Alignment.CenterStart,
@@ -633,7 +630,7 @@ private fun CardCountStack(
         val step = if (count <= 1) {
             0.dp
         } else {
-            ((maxWidth - cardW) / (count - 1)).coerceIn(0.dp, if (compact) 4.dp else 5.dp)
+            ((maxWidth - cardW) / (count - 1)).coerceIn(0.dp, 4.dp)
         }
         val totalW = cardW + step * (count - 1)
         val startX = ((maxWidth - totalW) / 2).coerceAtLeast(0.dp)
@@ -663,7 +660,6 @@ private fun CardCountStack(
 @Composable
 private fun PlayerChip(
     player: PlayerUi,
-    compact: Boolean,
     catchable: Boolean,
     modifier: Modifier,
     onCatchUno: () -> Unit,
@@ -691,24 +687,20 @@ private fun PlayerChip(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(
-                        horizontal = if (compact) 4.dp else 7.dp,
-                        vertical = if (compact) 4.dp else 6.dp,
-                    ),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(text = player.avatar, fontSize = if (compact) 19.sp else 24.sp)
+                Text(text = player.avatar, fontSize = 19.sp)
                 Text(
                     text = player.name,
                     color = UnoColors.TextPrimary,
-                    fontSize = if (compact) 9.sp else 10.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 CardCountStack(
                     count = player.cardCount,
-                    compact = compact,
                     highlight = player.cardCount == 1,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -734,10 +726,10 @@ private fun PlayerChip(
                     Text(
                         text = "UNO",
                         color = Color.White.copy(alpha = 0.55f),
-                        fontSize = if (compact) 15.sp else 19.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = 1.sp,
-                        modifier = Modifier.padding(top = if (compact) 2.dp else 3.dp),
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
@@ -747,7 +739,6 @@ private fun PlayerChip(
         if (player.roundWins > 0) {
             WinsBadge(
                 wins = player.roundWins,
-                compact = compact,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = 5.dp, y = (-6).dp),
@@ -757,11 +748,11 @@ private fun PlayerChip(
 }
 
 @Composable
-private fun WinsBadge(wins: Int, compact: Boolean, modifier: Modifier = Modifier) {
+private fun WinsBadge(wins: Int, modifier: Modifier = Modifier) {
     // 五角星金牌 badge：白色胜场数居中，和头像框的高度完全解耦。
     Box(
         modifier = modifier
-            .size(if (compact) 20.dp else 22.dp)
+            .size(20.dp)
             .clip(StarShape)
             .background(
                 Brush.radialGradient(
@@ -774,7 +765,7 @@ private fun WinsBadge(wins: Int, compact: Boolean, modifier: Modifier = Modifier
         Text(
             text = wins.toString(),
             color = Color.White,
-            fontSize = if (compact) 7.sp else 8.sp,
+            fontSize = 7.sp,
             fontWeight = FontWeight.Black,
             maxLines = 1,
             style = TextStyle(
