@@ -33,6 +33,7 @@
 
 <p align="center">
   <img src="docs/screenshots/lobby.png" width="240" alt="大厅">
+  <img src="docs/screenshots/avatars.png" width="240" alt="头像选择">
   <img src="docs/screenshots/game.png" width="240" alt="牌桌">
 </p>
 

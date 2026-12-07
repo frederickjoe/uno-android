@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,9 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -51,8 +53,6 @@ import com.hfq.uno.R
 import com.hfq.uno.engine.Difficulty
 import com.hfq.uno.i18n.AppLocale
 import com.hfq.uno.i18n.PlayerNames
-
-private val avatarChoices = listOf("😎", "🙂", "😺", "🐼", "🦊", "🐸", "🐵", "🐙", "🦉", "🐯")
 
 @Composable
 fun LobbyScreen(
@@ -69,7 +69,7 @@ fun LobbyScreen(
     }
     var avatar by rememberSaveable {
         val saved = prefs.getString("avatar", "😎") ?: "😎"
-        mutableStateOf(if (saved in avatarChoices) saved else "😎")
+        mutableStateOf(if (saved in PlayerNames.avatarChoices) saved else "😎")
     }
     var players by rememberSaveable { mutableIntStateOf(prefs.getInt("player_count", 4).coerceIn(2, 12)) }
     var difficultyName by rememberSaveable {
@@ -158,43 +158,6 @@ fun LobbyScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(text = avatar, fontSize = 21.sp)
-                        }
-                        DropdownMenu(
-                            expanded = showAvatarMenu,
-                            onDismissRequest = { showAvatarMenu = false },
-                            shape = RoundedCornerShape(14.dp),
-                            containerColor = UnoColors.Panel,
-                        ) {
-                            Column(
-                                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                avatarChoices.chunked(5).forEach { rowAvatars ->
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        rowAvatars.forEach { emoji ->
-                                            val selected = emoji == avatar
-                                            Box(
-                                                Modifier
-                                                    .size(40.dp)
-                                                    .clip(RoundedCornerShape(9.dp))
-                                                    .background(UnoColors.PanelLight)
-                                                    .border(
-                                                        if (selected) 1.5.dp else 1.dp,
-                                                        if (selected) UnoColors.Gold else Color(0x16FFFFFF),
-                                                        RoundedCornerShape(9.dp),
-                                                    )
-                                                    .clickable {
-                                                        avatar = emoji
-                                                        showAvatarMenu = false
-                                                    },
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(text = emoji, fontSize = 20.sp)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -293,6 +256,17 @@ fun LobbyScreen(
             Text(text = "⚙", color = UnoColors.Gold, fontSize = 18.sp)
         }
 
+        if (showAvatarMenu) {
+            AvatarPickerDialog(
+                selected = avatar,
+                onSelect = {
+                    avatar = it
+                    showAvatarMenu = false
+                },
+                onDismiss = { showAvatarMenu = false },
+            )
+        }
+
         if (showSettings) {
             Dialog(onDismissRequest = { showSettings = false }) {
                 Column(
@@ -377,6 +351,84 @@ private fun UnoLogo() {
         color = UnoColors.TextPrimary.copy(alpha = 0.05f),
         fontSize = 1.sp,
     )
+}
+
+@Composable
+private fun AvatarPickerDialog(
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .widthIn(max = 360.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(UnoColors.Panel)
+                .border(1.dp, Color(0x33FFD166), RoundedCornerShape(20.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.lobby_avatar),
+                    color = UnoColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(text = selected, fontSize = 24.sp)
+            }
+            val density = LocalDensity.current
+            val scrollState = rememberScrollState()
+            // 打开时把当前头像滚到可见位置，免得选完再打开看不到高亮。
+            LaunchedEffect(selected, scrollState.maxValue) {
+                if (scrollState.maxValue <= 0) return@LaunchedEffect
+                val row = (PlayerNames.avatarChoices.indexOf(selected).coerceAtLeast(0)) / 6
+                val target = with(density) { ((row - 2).coerceAtLeast(0) * 41).dp.roundToPx() }
+                scrollState.scrollTo(target.coerceAtMost(scrollState.maxValue))
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 340.dp)
+                    .verticalScroll(scrollState),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PlayerNames.avatarChoices.chunked(6).forEach { rowAvatars ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        rowAvatars.forEach { emoji ->
+                            val isSelected = emoji == selected
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isSelected) UnoColors.Gold.copy(alpha = 0.22f)
+                                        else UnoColors.PanelLight,
+                                    )
+                                    .border(
+                                        if (isSelected) 1.5.dp else 1.dp,
+                                        if (isSelected) UnoColors.Gold else Color(0x16FFFFFF),
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable { onSelect(emoji) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(text = emoji, fontSize = 19.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedButton(stringResource(R.string.lobby_close), onDismiss)
+        }
+    }
 }
 
 @Composable

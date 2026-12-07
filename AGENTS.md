@@ -70,6 +70,7 @@ $GRADLE -p . assembleRelease --console=plain
 - Compose 用 `stringResource`；非 Compose 代码用 `i18n/tr(R.string.xxx, args...)`。
 - 引擎不拼用户文案，只产出 `UnoEvent`；日志由 `ui/GameTexts.kt` 本地化。
 - 新增 `R.string` 时两种语言都要补。
+- 可选头像池在 `i18n/PlayerNames.kt` 的 `avatarChoices`（60 个单码点 emoji，避免联机 `take(8)` 截断 ZWJ 组合）；大厅用 6 列可滚动弹窗选择，机器人头像用 `botAvatarPool`（24 个，以动物为主）。
 
 ## 6. 调试 / 真机检查
 
