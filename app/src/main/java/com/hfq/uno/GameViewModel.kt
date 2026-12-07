@@ -60,6 +60,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private val catchQueuedSeats = HashSet<Pair<Int, Int>>()
     private val botCallJobs = HashMap<Int, Job>()
     private val catchJobs = HashMap<Int, Job>()
+    /** 已经过了 100ms 保护期、允许别人点击抢喊的座位，由房主统一计时并下发。 */
+    private val catchableSeats = HashSet<Int>()
+    private val catchArmJobs = HashMap<Int, Job>()
     private var challengeTimerJob: Job? = null
     private var challengeTimerId = -1
 
@@ -70,6 +73,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private var unoBurstSeq = 0L
     private var unoBurstSeen = 0
     private var unoBurstSeat = -1
+    private var unoBurstCatch = false
 
     fun startGame(name: String, avatar: String, playerCount: Int, difficulty: Difficulty) {
         resetRuntime()
@@ -155,6 +159,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         botCallJobs.clear()
         catchJobs.values.forEach { it.cancel() }
         catchJobs.clear()
+        catchArmJobs.values.forEach { it.cancel() }
+        catchArmJobs.clear()
+        catchableSeats.clear()
         challengeTimerJob?.cancel()
         challengeTimerJob = null
         challengeTimerId = -1
@@ -164,6 +171,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         unoBurstSeq = 0L
         unoBurstSeen = 0
         unoBurstSeat = -1
+        unoBurstCatch = false
     }
 
     // ---------- 本地玩家操作 ----------
@@ -244,6 +252,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
 
     private fun catchUnoNow(e: UnoEngine, catcherSeat: Int, targetSeat: Int) {
         if (e.players.getOrNull(targetSeat)?.needsUnoCall != true) return
+        // 头像变红之前不结算抢喊：保证目标自己的 UNO 按钮至少早 100ms 出现。
+        if (targetSeat !in catchableSeats) return
         if (e.challenge != null) return
         val before = e.events.size
         val result = e.catchUno(catcherSeat, targetSeat)
@@ -287,9 +297,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     }
 
     // 仅 debug 包通过广播调用，真机检查 UNO 按钮与 +4 挑战弹窗。
-    fun debugUnoBurst(seat: Int = 0) {
+    fun debugUnoBurst(seat: Int = 0, isCatch: Boolean = false) {
         unoBurstSeq++
         unoBurstSeat = seat
+        unoBurstCatch = isCatch
         refresh()
     }
 
@@ -479,7 +490,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private fun refresh() {
         val e = engine ?: return
         trackUnoBurst(e)
-        val obj = e.snapshot(0)
+        val obj = e.snapshot(0, catchableSeats = catchableSeats)
         val parsed = gameUiFromSnapshot(
             obj = obj,
             mySeat = 0,
@@ -498,21 +509,37 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             flight = currentFlight,
             unoBurstId = unoBurstSeq,
             unoBurstSeat = unoBurstSeat,
+            unoBurstCatch = unoBurstCatch,
         )
         if (!animationBusy) scheduleTimers()
         if (mpMode) {
-            Mp.get(getApplication()).broadcastState { seat -> e.snapshot(seat).toString() }
+            Mp.get(getApplication()).broadcastState { seat ->
+                e.snapshot(seat, catchableSeats = catchableSeats).toString()
+            }
         }
     }
 
-    /** 只对新增事件里的 UnoCalled 触发特效，避免每次刷新重复播放。 */
+    /**
+     * 只对新增事件触发特效，避免每次刷新重复播放：
+     * 喊 UNO 从喊话者座位飞出，抢喊成功则从抢喊者座位飞出。
+     */
     private fun trackUnoBurst(e: UnoEngine) {
         if (e.events.size < unoBurstSeen) unoBurstSeen = 0
         for (i in unoBurstSeen until e.events.size) {
-            val event = e.events[i]
-            if (event is UnoEvent.UnoCalled) {
-                unoBurstSeq++
-                unoBurstSeat = event.seat
+            when (val event = e.events[i]) {
+                is UnoEvent.UnoCalled -> {
+                    unoBurstSeq++
+                    unoBurstSeat = event.seat
+                    unoBurstCatch = false
+                }
+
+                is UnoEvent.UnoCaught -> {
+                    unoBurstSeq++
+                    unoBurstSeat = event.catcher
+                    unoBurstCatch = true
+                }
+
+                else -> Unit
             }
         }
         unoBurstSeen = e.events.size
@@ -601,6 +628,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         e.players.forEach { p ->
             if (p.needsUnoCall && e.phase == RoundPhase.PLAYING) {
                 activeRisk += p.seat
+                // 自己先看到 UNO 按钮；100ms 后才把头像变红，允许别人抢喊。
+                if (p.seat !in catchableSeats && catchArmJobs[p.seat] == null) {
+                    catchArmJobs[p.seat] = viewModelScope.launch {
+                        delay(100)
+                        awaitIdle()
+                        val current = e.players.getOrNull(p.seat)
+                        if (current?.needsUnoCall == true && e.phase == RoundPhase.PLAYING) {
+                            catchableSeats += p.seat
+                        }
+                        catchArmJobs.remove(p.seat)
+                        refresh()
+                    }
+                }
                 if (unoSafeJobs[p.seat] == null) {
                     unoSafeJobs[p.seat] = viewModelScope.launch {
                         delay(6500)
@@ -663,6 +703,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         (catchJobs.keys - activeRisk).toList().forEach { seat ->
             catchJobs.remove(seat)?.cancel()
         }
+        (catchArmJobs.keys - activeRisk).toList().forEach { seat ->
+            catchArmJobs.remove(seat)?.cancel()
+        }
+        catchableSeats.retainAll(activeRisk)
 
         val c = e.challenge
         if (c == null) {

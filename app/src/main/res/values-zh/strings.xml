@@ -86,6 +86,7 @@
     <string name="game_catch_uno">抢喊</string>
     <string name="game_uno_center">喊 UNO！</string>
     <string name="game_uno_called">已喊 UNO</string>
+    <string name="game_uno_catch_burst">抢到了！</string>
     <string name="game_one_card">1 张牌</string>
     <string name="game_cards">%1$d 张牌</string>
     <string name="game_current_color">当前颜色：%1$s</string>

@@ -40,6 +40,7 @@
 <p align="center">
   <img src="docs/screenshots/challenge.png" width="240" alt="+4 挑战">
   <img src="docs/screenshots/uno-catch.png" width="240" alt="抢喊 UNO">
+  <img src="docs/screenshots/uno-catch-burst.png" width="240" alt="抢喊 UNO 特效">
 </p>
 
 <p align="center">

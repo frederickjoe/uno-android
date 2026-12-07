@@ -26,6 +26,8 @@ data class PlayerUi(
     val isMe: Boolean,
     val isTurn: Boolean,
     val lastPlayed: UnoCard? = null,
+    /** 联机时由房主控制：头像变红、允许别人抢喊的时间点。 */
+    val catchable: Boolean = false,
 ) {
     val needsUnoCall: Boolean get() = cardCount == 1 && !calledUno
     val isBot: Boolean get() = !isHuman
@@ -73,6 +75,8 @@ data class GameUi(
     val unoBurstId: Long = 0L,
     /** 喊 UNO 的座位，特效从这个位置飞向桌子中心。 */
     val unoBurstSeat: Int = -1,
+    /** true 表示这次特效是“抢喊 UNO”，文字和配色不同。 */
+    val unoBurstCatch: Boolean = false,
 ) {
     val myPlayer: PlayerUi? get() = players.firstOrNull { it.seat == mySeat }
     val isMyTurn: Boolean get() = currentSeat == mySeat && !roundOver && challenge == null
@@ -121,6 +125,7 @@ fun gameUiFromSnapshot(
             connected = p.optBoolean("connected", true),
             isMe = seat == mySeat,
             isTurn = seat == currentSeat,
+            catchable = p.optBoolean("catchable", count == 1 && !p.optBoolean("calledUno")),
         )
     }
     players.sortBy { it.seat }

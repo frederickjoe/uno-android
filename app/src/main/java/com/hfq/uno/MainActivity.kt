@@ -59,8 +59,10 @@ class MainActivity : ComponentActivity() {
                 "com.hfq.uno.DEBUG_ROUND_OVER" -> vm.debugFinishRound()
                 "com.hfq.uno.DEBUG_WILD" -> vm.debugGiveWildCards()
                 "com.hfq.uno.DEBUG_PENALTY" -> vm.debugForcePenalty()
-                "com.hfq.uno.DEBUG_UNO_BURST" ->
-                    vm.debugUnoBurst(intent.getIntExtra("seat", 0))
+                "com.hfq.uno.DEBUG_UNO_BURST" -> vm.debugUnoBurst(
+                    seat = intent.getIntExtra("seat", 0),
+                    isCatch = intent.getBooleanExtra("catch", false),
+                )
             }
         }
     }

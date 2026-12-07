@@ -42,6 +42,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     private var seenEventTotal = 0
     private var unoBurstSeq = 0L
     private var unoBurstSeat = -1
+    private var unoBurstCatch = false
     private val catchQueuedSeats = HashSet<Int>()
     private val sessionLog = ArrayDeque<String>()
 
@@ -94,6 +95,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         seenEventTotal = 0
         unoBurstSeq = 0L
         unoBurstSeat = -1
+        unoBurstCatch = false
         sessionLog.clear()
         baseUi = GameUi(
             screen = Screen.GAME,
@@ -126,9 +128,22 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         newEvents.forEach {
             sessionLog.addLast(formatEvent(parsed.players, it))
             // 首次快照会把历史事件当“新事件”，别再重播以前的 UNO 特效。
-            if (!firstSnapshot && it is UnoEvent.UnoCalled) {
-                unoBurstSeq++
-                unoBurstSeat = it.seat
+            if (!firstSnapshot) {
+                when (it) {
+                    is UnoEvent.UnoCalled -> {
+                        unoBurstSeq++
+                        unoBurstSeat = it.seat
+                        unoBurstCatch = false
+                    }
+
+                    is UnoEvent.UnoCaught -> {
+                        unoBurstSeq++
+                        unoBurstSeat = it.catcher
+                        unoBurstCatch = true
+                    }
+
+                    else -> Unit
+                }
             }
         }
         while (sessionLog.size > 300) sessionLog.removeFirst()
@@ -142,6 +157,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
             toast = ui.toast,
             unoBurstId = unoBurstSeq,
             unoBurstSeat = unoBurstSeat,
+            unoBurstCatch = unoBurstCatch,
         )
         render()
         startFlightJob()

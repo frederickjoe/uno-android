@@ -26,19 +26,19 @@ $GRADLE -p . assembleRelease --console=plain
 
 不要用 `| tail` 吞掉 Gradle 退出码；用日志文件再 grep `BUILD SUCCESSFUL`。
 
-当前单元测试 33 个，覆盖牌堆、出牌规则、UNO 抢喊、+4 挑战、机器人自博弈、快照脱敏、TCP 协议、快照到 UI 的映射。
+当前单元测试 36 个，覆盖牌堆、出牌规则、UNO 抢喊、+4 挑战、机器人自博弈、快照脱敏、抢喊保护期快照、TCP 协议、快照到 UI 的映射。
 
 ## 3. 关键不变量
 
 1. **房主权威**：`GameViewModel` 跑引擎；`GuestViewModel` 不跑规则，只映射快照。
 2. **脱敏快照**：`UnoEngine.snapshot(viewerSeat)` 只给收件人自己的手牌；其他人的手牌只有张数；牌堆内容不下发；`sourceHadMatchingColor` 永不下发。
-3. **UNO 抢喊**：`hand.size == 1 && !calledUno` 时进入可抢喊状态。自己的 UNO 按钮在屏幕中央；别人的整个头像框变红、盖半透明 UNO 水印，整块可点抢喊（没有额外小按钮和感叹号）。抢喊成功目标抽 2；已喊过则红色状态消失。按钮和红色抢喊状态都不受飞牌动画影响，不会跟着动画闪烁；动画期间点自己的 UNO 立即生效（只改状态、不打断动画），点抢喊则排队到当前动画播完后结算。
+3. **UNO 抢喊**：`hand.size == 1 && !calledUno` 时进入可抢喊状态。自己的 UNO 按钮在屏幕中央；别人的整个头像框变红、盖半透明 UNO 水印，整块可点抢喊（没有额外小按钮和感叹号）。**联机时房主用 `catchableSeats` 控制变红时机：本人 UNO 按钮先出现，100ms 后才把该座位写进快照的 `catchable`，别人才能点；保护期内抢喊请求会被忽略。** 抢喊成功目标抽 2；已喊过则红色状态消失。按钮和红色抢喊状态都不受飞牌动画影响，不会跟着动画闪烁；动画期间点自己的 UNO 立即生效（只改状态、不打断动画），点抢喊则排队到当前动画播完后结算。
 4. **最后一张必须喊 UNO**：`playCard` 在 `hand.size == 1 && !calledUno` 时返回 `MUST_CALL_UNO`。
 5. **+4 挑战**：出 +4 后 `challenge != null`，牌局暂停；`challenge.penalty` 是累计罚抽（普通 +4 为 4，叠在 +2 链上为链总值 + 4）。接受则目标抽 `penalty`、挑战成功让出牌者抽 `penalty`、挑战失败目标抽 `penalty + 2`。超时按接受处理。
 6. **两人局反转 = 禁止**：`direction` 反转后当前玩家继续出牌。
 7. **座位重映射**：等待室客人退出会留连接座位空号；开局时 `MultiplayerController` 把游戏座位压紧成 0..n，`connectionSeat` 只用于 TCP 发送。
 8. **圆桌布局**：牌桌是 `TableShape` 画出的真正椭圆，外圈木质包边 + 绿色台呢；`GameScreen.SeatRing` 把最多 12 个玩家按同一椭圆角度排开，座位环向内缩 13dp（正好到木边与台呢交界），四周离桌边距离一致；自己固定在正下方；所有人数统一使用同一套小尺寸座位卡（54x56dp，即原 10 人桌的大小），不随人数放大缩小，这样 2 人局和 12 人局的头像框尺寸一致。获胜数不再写进头像框内部（会把框撑高），而是用右上角圆润的金色五角星 badge `WinsBadge` 展示（白色数字居中），不参与框的高度计算。
-9. **喊 UNO 特效**：`GameUi.unoBurstId` / `unoBurstSeat` 由房主（新 `UnoCalled` 事件）和客人（新增事件流）驱动；`GameScreen.UnoCallBurst` 从喊话者座位中心飞向桌子中心，约 1.1 秒内放大 0.26→1.52 倍，叠三层文字（金色外发光、白色轮廓、渐变填充），并绘制光芒、冲击波、双光环和彩纸。整层没有 `pointerInput`，不拦截任何点击；调试包可用 `adb shell am broadcast -a com.hfq.uno.DEBUG_UNO_BURST` 单独重播特效。
+9. **喊 UNO / 抢喊特效**：`GameUi.unoBurstId` / `unoBurstSeat` / `unoBurstCatch` 由房主（新 `UnoCalled` / `UnoCaught` 事件）和客人（新增事件流）驱动；`GameScreen.UnoCallBurst` 从事件座位中心飞向桌子中心，约 1.1 秒内放大 0.26→1.52 倍。喊 UNO 是金红色 `UNO!`；抢喊从抢喊者座位飞出，用青蓝色 `抢到了！/GOTCHA!`。两者都叠三层文字（外发光、白色轮廓、渐变填充），并绘制光芒、冲击波、双光环和彩纸。整层没有 `pointerInput`，不拦截任何点击；调试包可用 `adb shell am broadcast -a com.hfq.uno.DEBUG_UNO_BURST [--ei seat N] [--ez catch true]` 单独重播特效。
 10. **飞牌动画阻塞**：`GameViewModel.playFlights` / `GuestViewModel` 队列按顺序播放 `CardFlightUi`；播放期间 `GameUi.animating=true`，本地/远程操作被忽略，机器人 `drive()` 和 UNO/挑战计时器都会等待动画结束。出牌起飞的瞬间必须用 `applyVisualPlay` 从手牌和座位张数里移除该牌，不能“飞出去的同时还留在手里”。
 11. **手牌堆叠**：手牌按 `step` 横向偏移叠放，只露出左侧一条；`UnoCardFace` 左上角始终画白色小牌值，保证堆叠时仍能识别。其他玩家的牌数也用缩小的牌背叠放显示（`CardCountStack`），不再显示「x 张牌」文字；牌背按真实牌背缩小绘制（白边+深色底+红圈+UNO），只有最上面一张画完整图案，下面几张只露白边；剩一张时牌背带金边。
 12. **牌桌日志**：`GameViewModel` / `GuestViewModel` 维护跨局 `sessionLog`，`GameScreen.ActionLogPanel` 在左上角以半透明黑色浮层展示，收起时只留标题，展开后自动滚到最后一行。
@@ -83,7 +83,7 @@ adb shell am broadcast -a com.hfq.uno.DEBUG_CHALLENGE  # 强制弹出 +4 挑战
 adb shell am broadcast -a com.hfq.uno.DEBUG_ROUND_OVER # 强制本局结束
 adb shell am broadcast -a com.hfq.uno.DEBUG_WILD        # 把手牌换成 WILD 和 +4，检查万能牌样式
 adb shell am broadcast -a com.hfq.uno.DEBUG_PENALTY     # 强制自己接到 +2 罚抽链，检查叠牌 UI
-adb shell am broadcast -a com.hfq.uno.DEBUG_UNO_BURST [--ei seat N]  # 重播喊 UNO 特效，可指定座位
+adb shell am broadcast -a com.hfq.uno.DEBUG_UNO_BURST [--ei seat N] [--ez catch true]  # 重播喊 UNO / 抢喊特效
 ```
 
 界面状态用 `uiautomator dump` + 文本找 bounds，不要硬编码旧坐标。

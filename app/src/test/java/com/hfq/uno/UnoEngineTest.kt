@@ -273,6 +273,41 @@ class UnoEngineTest {
     }
 
     @Test
+    fun hostControlsWhenUnoAvatarBecomesCatchable() {
+        val e = engine(4)
+        e.players[0].hand.clear()
+        e.players[0].hand += UnoCard(e.currentColor, UnoType.NUMBER, nonMatchingNumber(e))
+        e.players[0].hand += UnoCard(e.currentColor, UnoType.NUMBER, nonMatchingNumber(e))
+        assertTrue(e.playCard(0, 0).ok)
+        assertEquals(1, e.players[0].cardCount)
+
+        // 保护期内：本人已经有 UNO 按钮，但别人还看不到红色抢喊框。
+        val pending = e.snapshot(1, catchableSeats = emptySet())
+        val pendingP0 = pending.getJSONArray("players").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it) }.first { it.getInt("seat") == 0 }
+        }
+        assertFalse(pendingP0.getBoolean("catchable"))
+        val ownUi = com.hfq.uno.ui.gameUiFromSnapshot(pending, mySeat = 0)
+        assertTrue(ownUi.needsMyUnoCall)
+        assertFalse(ownUi.myPlayer!!.catchable)
+
+        // 100ms 后房主把座位放进 catchableSeats，快照才允许别人抢喊。
+        val armed = e.snapshot(1, catchableSeats = setOf(0))
+        val armedP0 = armed.getJSONArray("players").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it) }.first { it.getInt("seat") == 0 }
+        }
+        assertTrue(armedP0.getBoolean("catchable"))
+
+        // 已喊 UNO 后即使 catchableSeats 还没清理，也不再显示红框。
+        assertTrue(e.declareUno(0).ok)
+        val called = e.snapshot(1, catchableSeats = setOf(0))
+        val calledP0 = called.getJSONArray("players").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it) }.first { it.getInt("seat") == 0 }
+        }
+        assertFalse(calledP0.getBoolean("catchable"))
+    }
+
+    @Test
     fun declaringUnoIsRequiredBeforePlayingLastCard() {
         val e = engine(4)
         e.players[0].hand.clear()

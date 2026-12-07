@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
@@ -527,7 +528,8 @@ private fun SeatRing(
         val (centerX, centerY) = seatCenter(ui, containerWidth, containerHeight, player.seat)
         PlayerChip(
             player = player,
-            catchable = !player.isMe && player.needsUnoCall &&
+            // 房主会晚 100ms 才把 catchable 置真，保证本人的 UNO 按钮先出现。
+            catchable = !player.isMe && player.catchable &&
                 ui.challenge == null && !ui.roundOver,
             modifier = Modifier
                 .offset(
@@ -574,13 +576,23 @@ private fun UnoCallBurst(
     }.coerceIn(0f, 1f) * 0.9f
     val rotation = -14f + 22f * p
 
+    val isCatch = ui.unoBurstCatch
+    val burstText = if (isCatch) {
+        stringResource(R.string.game_uno_catch_burst)
+    } else {
+        "UNO!"
+    }
+    val burstFontSize = if (isCatch) 62.sp else 84.sp
+
     val density = LocalDensity.current
     val centerPx = with(density) { Offset(x.toPx(), y.toPx()) }
     val minPx = with(density) { minOf(containerWidth, containerHeight).toPx() }
     val gold = Color(0xFFFFD166)
-    val accent = Color(0xFFFF5252)
+    // 抢喊用青蓝色系，和普通喊 UNO 的金红色一眼区分。
+    val accent = if (isCatch) Color(0xFF40E0FF) else Color(0xFFFF5252)
+    val glowColor = if (isCatch) accent else gold
     val confetti = listOf(
-        Color(0xFFFF5252), Color(0xFFFFD54F), Color(0xFF69F0AE),
+        accent, Color(0xFFFFD54F), Color(0xFF69F0AE),
         Color(0xFF40C4FF), Color(0xFFFFF8E1),
     )
 
@@ -590,7 +602,7 @@ private fun UnoCallBurst(
         val glowRadius = minPx * (0.12f + 0.40f * move)
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(gold.copy(alpha = 0.55f), Color.Transparent),
+                colors = listOf(glowColor.copy(alpha = 0.55f), Color.Transparent),
                 center = centerPx,
                 radius = glowRadius,
             ),
@@ -616,7 +628,7 @@ private fun UnoCallBurst(
         for (i in 0 until rayCount) {
             val angle = Math.toRadians(i * 360.0 / rayCount + p * 150.0)
             drawLine(
-                color = if (i % 2 == 0) Color(0xFFFFF3C4) else gold,
+                color = if (i % 2 == 0) Color(0xFFFFF3C4) else if (isCatch) accent else gold,
                 start = Offset(
                     centerPx.x + (inner * cos(angle)).toFloat(),
                     centerPx.y + (inner * sin(angle)).toFloat(),
@@ -634,7 +646,7 @@ private fun UnoCallBurst(
         repeat(2) { k ->
             val rp = ((p + k * 0.28f) % 1f)
             drawCircle(
-                color = gold,
+                color = if (isCatch) accent else gold,
                 radius = minPx * (0.08f + 0.52f * rp),
                 center = centerPx,
                 style = Stroke(width = 3.dp.toPx() * (1f - rp)),
@@ -662,19 +674,26 @@ private fun UnoCallBurst(
 
     val strokeWhite = with(density) { 4.dp.toPx() }
     val strokeGlow = with(density) { 11.dp.toPx() }
-    // 三层字：金色外发光、白色轮廓、渐变填充。
+    // 三层字：外发光、白色轮廓、渐变填充。
     BurstWord(
+        text = burstText, fontSize = burstFontSize,
         x = x, y = y, scale = scale, rotation = rotation, alpha = alpha * 0.55f,
-        color = gold, strokePx = strokeGlow,
+        color = glowColor, strokePx = strokeGlow,
     )
     BurstWord(
+        text = burstText, fontSize = burstFontSize,
         x = x, y = y, scale = scale, rotation = rotation, alpha = alpha * 0.92f,
         color = Color.White, strokePx = strokeWhite,
     )
     BurstWord(
+        text = burstText, fontSize = burstFontSize,
         x = x, y = y, scale = scale, rotation = rotation, alpha = alpha,
         brush = Brush.linearGradient(
-            listOf(Color(0xFFFFFDF2), Color(0xFFFFE082), Color(0xFFFF8A65)),
+            if (isCatch) {
+                listOf(Color(0xFFF2FFFF), Color(0xFF9FF6FF), Color(0xFF38B6FF))
+            } else {
+                listOf(Color(0xFFFFFDF2), Color(0xFFFFE082), Color(0xFFFF8A65))
+            },
         ),
         shadow = Shadow(Color(0xCC4A0010), Offset(0f, 7f), 18f),
     )
@@ -683,6 +702,8 @@ private fun UnoCallBurst(
 /** UNO! 特效里的一层文字，三层叠在一起形成描边和渐变。 */
 @Composable
 private fun BurstWord(
+    text: String,
+    fontSize: TextUnit,
     x: Dp,
     y: Dp,
     scale: Float,
@@ -697,7 +718,7 @@ private fun BurstWord(
     val style = if (brush != null) {
         TextStyle(
             brush = brush,
-            fontSize = 84.sp,
+            fontSize = fontSize,
             fontWeight = FontWeight.Black,
             letterSpacing = 1.sp,
             drawStyle = drawStyle,
@@ -706,7 +727,7 @@ private fun BurstWord(
     } else {
         TextStyle(
             color = color,
-            fontSize = 84.sp,
+            fontSize = fontSize,
             fontWeight = FontWeight.Black,
             letterSpacing = 1.sp,
             drawStyle = drawStyle,
@@ -714,7 +735,7 @@ private fun BurstWord(
         )
     }
     Text(
-        text = "UNO!",
+        text = text,
         modifier = Modifier
             .offset(x = x, y = y)
             .graphicsLayer {

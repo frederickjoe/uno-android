@@ -617,7 +617,11 @@ class UnoEngine(
      * 给某个视角的脱敏快照：只带自己的手牌，其他人只带张数，牌堆内容不下发。
      * 挑战里 sourceHadMatchingColor 永远不下发（判定结果由房主结算）。
      */
-    fun snapshot(viewerSeat: Int, eventLimit: Int = 40): JSONObject {
+    fun snapshot(
+        viewerSeat: Int,
+        eventLimit: Int = 40,
+        catchableSeats: Set<Int>? = null,
+    ): JSONObject {
         val playerArray = JSONArray()
         players.forEach { p ->
             val obj = JSONObject()
@@ -629,6 +633,13 @@ class UnoEngine(
                 .put("calledUno", p.calledUno)
                 .put("roundWins", p.roundWins)
                 .put("connected", p.connected)
+                // 房主可以用 catchableSeats 把「头像变红可抢喊」推迟 100ms；
+                // 不传时保持旧行为，方便单元测试和离线调试。
+                // 仍然要求 needsUnoCall：已喊过 / 已罚抽 / 手牌数变化后立刻失效。
+                .put(
+                    "catchable",
+                    (catchableSeats?.contains(p.seat) ?: p.needsUnoCall) && p.needsUnoCall,
+                )
             if (p.seat == viewerSeat) {
                 val hand = JSONArray()
                 p.hand.forEach { hand.put(it.toJson()) }

@@ -86,6 +86,7 @@
     <string name="game_catch_uno">Catch UNO</string>
     <string name="game_uno_center">Say UNO!</string>
     <string name="game_uno_called">UNO called</string>
+    <string name="game_uno_catch_burst">GOTCHA!</string>
     <string name="game_one_card">1 card</string>
     <string name="game_cards">%1$d cards</string>
     <string name="game_current_color">Current color: %1$s</string>
