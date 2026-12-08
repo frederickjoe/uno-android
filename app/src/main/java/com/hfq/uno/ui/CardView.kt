@@ -376,7 +376,8 @@ private fun DrawScope.drawWildColorEllipse(center: Offset) {
         ovalH = size.height * 0.42f,
         separator = size.width * 0.022f,
         rotation = -56f,
-        separatorRotation = -10f,
+        // 主椭圆横长，分隔线沿长轴（左上到右下 -> 右上到左下）。
+        splitAlongXAxis = true,
     )
 }
 
@@ -386,7 +387,7 @@ private fun DrawScope.drawTiltedColorOval(
     ovalH: Float,
     separator: Float,
     rotation: Float = -56f,
-    separatorRotation: Float = rotation,
+    splitAlongXAxis: Boolean = true,
 ) {
     val rect = Rect(
         center.x - ovalW / 2f,
@@ -402,22 +403,43 @@ private fun DrawScope.drawTiltedColorOval(
     }
     ellipse.transform(matrix)
     clipPath(ellipse) {
-        clipRect(0f, 0f, size.width, center.y) {
-            rotate(separatorRotation, pivot = center) {
-                drawRect(UnoColors.Red, Offset(0f, 0f), Size(center.x, size.height))
-                drawRect(UnoColors.Blue, Offset(center.x, 0f), Size(size.width - center.x, size.height))
+        if (splitAlongXAxis) {
+            // 长轴水平：上下两半再按长轴切成红/蓝、黄/绿。
+            clipRect(0f, 0f, size.width, center.y) {
+                rotate(rotation, pivot = center) {
+                    drawRect(UnoColors.Red, Offset(0f, 0f), Size(size.width, center.y))
+                    drawRect(UnoColors.Blue, Offset(0f, center.y), Size(size.width, size.height - center.y))
+                }
+            }
+            clipRect(0f, center.y, size.width, size.height) {
+                rotate(rotation, pivot = center) {
+                    drawRect(UnoColors.Yellow, Offset(0f, 0f), Size(size.width, center.y))
+                    drawRect(UnoColors.Green, Offset(0f, center.y), Size(size.width, size.height - center.y))
+                }
+            }
+            // 斜线沿长轴：左下到右上（也就是右上到左下）。
+            rotate(rotation, pivot = center) {
+                drawLine(Color.White, Offset(0f, center.y), Offset(size.width, center.y), separator)
+            }
+        } else {
+            // 长轴竖直（角标小椭圆）：左右两半再按长轴切成红/蓝、黄/绿。
+            clipRect(0f, 0f, size.width, center.y) {
+                rotate(rotation, pivot = center) {
+                    drawRect(UnoColors.Red, Offset(0f, 0f), Size(center.x, size.height))
+                    drawRect(UnoColors.Blue, Offset(center.x, 0f), Size(size.width - center.x, size.height))
+                }
+            }
+            clipRect(0f, center.y, size.width, size.height) {
+                rotate(rotation, pivot = center) {
+                    drawRect(UnoColors.Yellow, Offset(0f, 0f), Size(center.x, size.height))
+                    drawRect(UnoColors.Green, Offset(center.x, 0f), Size(size.width - center.x, size.height))
+                }
+            }
+            rotate(rotation, pivot = center) {
+                drawLine(Color.White, Offset(center.x, 0f), Offset(center.x, size.height), separator)
             }
         }
-        clipRect(0f, center.y, size.width, size.height) {
-            rotate(separatorRotation, pivot = center) {
-                drawRect(UnoColors.Yellow, Offset(0f, 0f), Size(center.x, size.height))
-                drawRect(UnoColors.Green, Offset(center.x, 0f), Size(size.width - center.x, size.height))
-            }
-        }
-        // 竖线接近垂直但略微倾斜，横线保持水平。
-        rotate(separatorRotation, pivot = center) {
-            drawLine(Color.White, Offset(center.x, 0f), Offset(center.x, size.height), separator)
-        }
+        // 横线始终保持水平。
         drawLine(Color.White, Offset(0f, center.y), Offset(size.width, center.y), separator)
     }
 }
@@ -466,7 +488,8 @@ private fun DrawScope.drawWildMiniOval(center: Offset) {
         ovalH = ovalH,
         separator = size.width * 0.008f,
         rotation = 46f,
-        separatorRotation = 10f,
+        // 角标小椭圆竖长，分隔线沿长轴，跟着椭圆一起顺时针倾斜。
+        splitAlongXAxis = false,
     )
 }
 
