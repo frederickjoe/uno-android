@@ -95,7 +95,7 @@ fun UnoCardFace(
                 drawCornerIndices(frontCard, cornerLayout)
             }
             if (dimmed) {
-                Box(Modifier.fillMaxSize().background(Color(0x24000000)))
+                Box(Modifier.fillMaxSize().background(Color(0x99000000)))
             }
         }
     }
