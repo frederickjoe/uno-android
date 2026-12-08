@@ -21,14 +21,14 @@ object UnoColors {
     val GoldDeep = Color(0xFFE0A800)
     val Danger = Color(0xFFE63946)
     val Success = Color(0xFF44CF7A)
-    val Red = Color(0xFFE63946)
-    val Yellow = Color(0xFFF4C430)
-    val Green = Color(0xFF2A9D5C)
-    val Blue = Color(0xFF2D6CDF)
-    val Wild = Color(0xFF20242E)
-    val CardWhite = Color(0xFFFFFBF1)
+    val Red = Color(0xFFE0323C)
+    val Yellow = Color(0xFFFFCB00)
+    val Green = Color(0xFF74A81A)
+    val Blue = Color(0xFF1E76BE)
+    val Wild = Color(0xFF17171B)
+    val CardWhite = Color(0xFFFEFEFC)
     val CardInk = Color(0xFF18202B)
-    val CardBack = Color(0xFF152238)
+    val CardBack = Color(0xFF141419)
 }
 
 private val scheme = darkColorScheme(
