@@ -370,7 +370,14 @@ private fun DrawScope.drawDrawTwoIcon(center: Offset) {
 
 /** 四色椭圆：斜椭圆整体 -56°，竖向分隔线随椭圆倾斜，横向分隔线保持水平。 */
 private fun DrawScope.drawWildColorEllipse(center: Offset) {
-    drawTiltedColorOval(center, size.width * 1.10f, size.height * 0.42f, size.width * 0.022f)
+    drawTiltedColorOval(
+        center = center,
+        ovalW = size.width * 1.10f,
+        ovalH = size.height * 0.42f,
+        separator = size.width * 0.022f,
+        rotation = -56f,
+        separatorRotation = -10f,
+    )
 }
 
 private fun DrawScope.drawTiltedColorOval(
@@ -379,6 +386,7 @@ private fun DrawScope.drawTiltedColorOval(
     ovalH: Float,
     separator: Float,
     rotation: Float = -56f,
+    separatorRotation: Float = rotation,
 ) {
     val rect = Rect(
         center.x - ovalW / 2f,
@@ -395,19 +403,19 @@ private fun DrawScope.drawTiltedColorOval(
     ellipse.transform(matrix)
     clipPath(ellipse) {
         clipRect(0f, 0f, size.width, center.y) {
-            rotate(rotation, pivot = center) {
+            rotate(separatorRotation, pivot = center) {
                 drawRect(UnoColors.Red, Offset(0f, 0f), Size(center.x, size.height))
                 drawRect(UnoColors.Blue, Offset(center.x, 0f), Size(size.width - center.x, size.height))
             }
         }
         clipRect(0f, center.y, size.width, size.height) {
-            rotate(rotation, pivot = center) {
+            rotate(separatorRotation, pivot = center) {
                 drawRect(UnoColors.Yellow, Offset(0f, 0f), Size(center.x, size.height))
                 drawRect(UnoColors.Green, Offset(center.x, 0f), Size(size.width - center.x, size.height))
             }
         }
-        // 竖线随斜椭圆的角度倾斜，横线保持水平。
-        rotate(rotation, pivot = center) {
+        // 竖线接近垂直但略微倾斜，横线保持水平。
+        rotate(separatorRotation, pivot = center) {
             drawLine(Color.White, Offset(center.x, 0f), Offset(center.x, size.height), separator)
         }
         drawLine(Color.White, Offset(0f, center.y), Offset(size.width, center.y), separator)
@@ -445,14 +453,21 @@ private fun DrawScope.drawDrawFourCenter(center: Offset) {
 private fun DrawScope.drawWildMiniOval(center: Offset) {
     val ovalW = size.width * 0.15f
     val ovalH = size.height * 0.20f
-    rotate(56f, pivot = center) {
+    rotate(46f, pivot = center) {
         drawOval(
             color = Color.White,
             topLeft = Offset(center.x - ovalW * 0.62f, center.y - ovalH * 0.62f),
             size = Size(ovalW * 1.24f, ovalH * 1.24f),
         )
     }
-    drawTiltedColorOval(center, ovalW, ovalH, size.width * 0.008f, rotation = 56f)
+    drawTiltedColorOval(
+        center = center,
+        ovalW = ovalW,
+        ovalH = ovalH,
+        separator = size.width * 0.008f,
+        rotation = 46f,
+        separatorRotation = 10f,
+    )
 }
 
 /** 牌背：黑底 + 红色大椭圆 + 黄色 UNO 字标（黑描边、白外描边）。 */
