@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -22,6 +23,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
@@ -90,9 +92,9 @@ fun UnoCardFace(
             }
             Canvas(Modifier.fillMaxSize()) {
                 drawColoredFace(if (frontCard.isWild) UnoColors.Wild else unoColor(frontCard.color))
-                drawSwoosh()
+                if (frontCard.isWild) drawWildWhiteOval() else drawSwoosh()
                 drawCenterSymbol(frontCard, numberLayout)
-                drawCornerIndices(cornerLayout)
+                drawCornerIndices(frontCard, cornerLayout)
             }
             if (dimmed) {
                 Box(Modifier.fillMaxSize().background(Color(0x24000000)))
@@ -117,10 +119,10 @@ private fun DrawScope.drawColoredFace(color: Color) {
     )
 }
 
-private fun DrawScope.drawSwoosh() {
+private fun DrawScope.facePath(): Path {
     val margin = size.width * 0.055f
     val radius = size.width * 0.075f
-    val face = Path().apply {
+    return Path().apply {
         addRoundRect(
             RoundRect(
                 Rect(margin, margin, size.width - margin, size.height - margin),
@@ -131,8 +133,11 @@ private fun DrawScope.drawSwoosh() {
             ),
         )
     }
+}
+
+private fun DrawScope.drawSwoosh() {
     // 白色椭圆只在彩面内部画，切线落在彩面边缘/内部，不会横穿白边。
-    clipPath(face) {
+    clipPath(facePath()) {
         rotate(-56f) {
             val ovalW = size.width * 1.22f
             val ovalH = size.height * 0.50f
@@ -141,6 +146,21 @@ private fun DrawScope.drawSwoosh() {
                 topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
                 size = Size(ovalW, ovalH),
                 style = Stroke(width = size.width * 0.050f),
+            )
+        }
+    }
+}
+
+/** 万能牌和数字牌共用同一个斜椭圆，只是这里用白色填充。 */
+private fun DrawScope.drawWildWhiteOval() {
+    clipPath(facePath()) {
+        rotate(-56f) {
+            val ovalW = size.width * 1.22f
+            val ovalH = size.height * 0.50f
+            drawOval(
+                color = Color.White,
+                topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
+                size = Size(ovalW, ovalH),
             )
         }
     }
@@ -156,15 +176,21 @@ private fun DrawScope.drawCenterSymbol(card: UnoCard, numberLayout: TextLayoutRe
         UnoType.SKIP -> drawSkipIcon(center, size.width * 0.195f)
         UnoType.REVERSE -> drawReverseIcon(center, size.width * 0.145f)
         UnoType.DRAW_TWO -> drawDrawTwoIcon(center)
-        UnoType.WILD, UnoType.WILD_DRAW_FOUR -> drawWildColorOval(center)
+        UnoType.WILD -> drawWildColorEllipse(center)
+        UnoType.WILD_DRAW_FOUR -> drawDrawFourCenter(center)
     }
 }
 
-private fun DrawScope.drawCornerIndices(layout: TextLayoutResult) {
+private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult) {
     val topLeft = Offset(size.width * 0.18f, size.height * 0.125f)
     val bottomRight = Offset(size.width * 0.82f, size.height * 0.875f)
-    drawOutlinedText(layout, topLeft, outline = size.width * 0.010f)
-    drawOutlinedText(layout, bottomRight, outline = size.width * 0.010f, rotation = 180f)
+    if (card.type == UnoType.WILD) {
+        drawWildMiniOval(topLeft)
+        rotate(180f, pivot = bottomRight) { drawWildMiniOval(bottomRight) }
+    } else {
+        drawOutlinedText(layout, topLeft, outline = size.width * 0.010f)
+        drawOutlinedText(layout, bottomRight, outline = size.width * 0.010f, rotation = 180f)
+    }
 }
 
 /** 白色字 + 向外扩的黑色描边，白色笔画保持完整（居中描边会把细笔画吃空）。 */
@@ -341,34 +367,86 @@ private fun DrawScope.drawDrawTwoIcon(center: Offset) {
     }
 }
 
-/** 万能牌中间的四色椭圆：红蓝黄绿四格 + 白色十字分隔 + 白色外圈。 */
-private fun DrawScope.drawWildColorOval(center: Offset) {
-    val ovalW = size.width * 0.40f
-    val ovalH = size.height * 0.34f
+/** 万能牌：白色大斜椭圆里的四色大椭圆，四格按牌面方向切分。 */
+private fun DrawScope.drawWildColorEllipse(center: Offset) {
+    val ovalW = size.width * 1.10f
+    val ovalH = size.height * 0.42f
     val rect = Rect(
         center.x - ovalW / 2f,
         center.y - ovalH / 2f,
         center.x + ovalW / 2f,
         center.y + ovalH / 2f,
     )
-    val oval = Path().apply { addOval(rect) }
-    clipPath(oval) {
-        val halfW = ovalW / 2f
-        val halfH = ovalH / 2f
-        drawRect(UnoColors.Red, Offset(rect.left, rect.top), Size(halfW, halfH))
-        drawRect(UnoColors.Blue, Offset(center.x, rect.top), Size(halfW, halfH))
-        drawRect(UnoColors.Yellow, Offset(rect.left, center.y), Size(halfW, halfH))
-        drawRect(UnoColors.Green, Offset(center.x, center.y), Size(halfW, halfH))
-        val separator = size.width * 0.020f
+    val ellipse = Path().apply { addOval(rect) }
+    val matrix = Matrix().apply {
+        translate(center.x, center.y)
+        rotateZ(-56f)
+        translate(-center.x, -center.y)
+    }
+    ellipse.transform(matrix)
+    clipPath(ellipse) {
+        drawRect(UnoColors.Red, Offset(0f, 0f), Size(center.x, center.y))
+        drawRect(UnoColors.Blue, Offset(center.x, 0f), Size(size.width - center.x, center.y))
+        drawRect(UnoColors.Yellow, Offset(0f, center.y), Size(center.x, size.height - center.y))
+        drawRect(UnoColors.Green, Offset(center.x, center.y), Size(size.width - center.x, size.height - center.y))
+        val separator = size.width * 0.022f
+        drawLine(Color.White, Offset(center.x, 0f), Offset(center.x, size.height), separator)
+        drawLine(Color.White, Offset(0f, center.y), Offset(size.width, center.y), separator)
+    }
+}
+
+/** +4：白色大斜椭圆里叠四张彩色小牌。 */
+private fun DrawScope.drawDrawFourCenter(center: Offset) {
+    val cardW = size.width * 0.15f
+    val cardH = size.height * 0.22f
+    val radius = CornerRadius(size.width * 0.022f)
+    val outline = size.width * 0.015f
+    // 沿斜椭圆长轴排成一条斜线，从后往前画：绿、黄、蓝、红。
+    val pieces = listOf(
+        Triple(UnoColors.Green, -0.13f, 0.09f),
+        Triple(UnoColors.Yellow, 0.125f, -0.09f),
+        Triple(UnoColors.Blue, -0.045f, 0.03f),
+        Triple(UnoColors.Red, 0.04f, -0.03f),
+    )
+    pieces.forEach { (color, dx, dy) ->
+        val c = Offset(center.x + size.width * dx, center.y + size.height * dy)
+        val topLeft = Offset(c.x - cardW / 2f, c.y - cardH / 2f)
+        drawRoundRect(color, topLeft, Size(cardW, cardH), radius)
+        drawRoundRect(
+            color = Color.Black,
+            topLeft = topLeft,
+            size = Size(cardW, cardH),
+            cornerRadius = radius,
+            style = Stroke(outline),
+        )
+    }
+}
+
+/** 万能牌左上/右下角的迷你四色椭圆。 */
+private fun DrawScope.drawWildMiniOval(center: Offset) {
+    val ovalW = size.width * 0.15f
+    val ovalH = size.height * 0.20f
+    drawOval(
+        color = Color.White,
+        topLeft = Offset(center.x - ovalW * 0.62f, center.y - ovalH * 0.62f),
+        size = Size(ovalW * 1.24f, ovalH * 1.24f),
+    )
+    val rect = Rect(
+        center.x - ovalW / 2f,
+        center.y - ovalH / 2f,
+        center.x + ovalW / 2f,
+        center.y + ovalH / 2f,
+    )
+    val ellipse = Path().apply { addOval(rect) }
+    clipPath(ellipse) {
+        drawRect(UnoColors.Red, Offset(rect.left, rect.top), Size(ovalW / 2f, ovalH / 2f))
+        drawRect(UnoColors.Blue, Offset(center.x, rect.top), Size(ovalW / 2f, ovalH / 2f))
+        drawRect(UnoColors.Yellow, Offset(rect.left, center.y), Size(ovalW / 2f, ovalH / 2f))
+        drawRect(UnoColors.Green, Offset(center.x, center.y), Size(ovalW / 2f, ovalH / 2f))
+        val separator = size.width * 0.008f
         drawLine(Color.White, Offset(center.x, rect.top), Offset(center.x, rect.bottom), separator)
         drawLine(Color.White, Offset(rect.left, center.y), Offset(rect.right, center.y), separator)
     }
-    drawOval(
-        color = Color.White,
-        topLeft = rect.topLeft,
-        size = rect.size,
-        style = Stroke(width = size.width * 0.030f),
-    )
 }
 
 /** 牌背：黑底 + 红色大椭圆 + 黄色 UNO 字标（黑描边、白外描边）。 */
@@ -453,6 +531,7 @@ fun MiniCardBack(
                 maxLines = 1,
                 softWrap = false,
                 style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                modifier = Modifier.rotate(-8f),
             )
         }
     }
