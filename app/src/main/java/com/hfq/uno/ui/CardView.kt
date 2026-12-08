@@ -579,7 +579,9 @@ fun MiniCardBack(
                 maxLines = 1,
                 softWrap = false,
                 style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-                modifier = Modifier.rotate(-8f),
+                modifier = Modifier
+                    .offset(x = (width.value * 0.03f).dp, y = (-width.value * 0.05f).dp)
+                    .rotate(-8f),
             )
         }
     }
