@@ -61,11 +61,11 @@ fun UnoCardFace(
 ) {
     val shape = RoundedCornerShape((width.value * 0.115f).dp)
     val frontCard = card.takeIf { faceUp }
-    // 正面牌不再画最外圈细边；只有选中牌加金边，牌背保留白边。
-    val borderModifier = when {
-        selected -> Modifier.border(3.5.dp, UnoColors.Gold, shape)
-        frontCard == null -> Modifier.border(1.dp, Color(0xFFF2F0E8), shape)
-        else -> Modifier
+    // 正面牌不画外边框，选中靠上移 + 阴影表达；牌背保留白边。
+    val borderModifier = if (frontCard == null) {
+        Modifier.border(1.dp, Color(0xFFF2F0E8), shape)
+    } else {
+        Modifier
     }
     val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Box(
