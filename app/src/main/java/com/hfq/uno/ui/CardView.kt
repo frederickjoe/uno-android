@@ -6,16 +6,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -83,7 +80,7 @@ fun UnoCardFace(
         contentAlignment = Alignment.Center,
     ) {
         if (frontCard == null) {
-            CardBack(width, height)
+            CardBack(width)
         } else {
             val cornerLayout = rememberCardText(cardCornerText(frontCard), width, 0.17f)
             val numberLayout = if (frontCard.type == UnoType.NUMBER) {
@@ -497,9 +494,9 @@ private fun DrawScope.drawWildMiniOval(center: Offset) {
     )
 }
 
-/** 牌背：黑底 + 红色大椭圆 + 黄色 UNO 字标（黑描边、白外描边）。 */
+/** 牌背图形：黑底 + 红色大椭圆 + 黄色 UNO 字标（黑描边、白外描边）。 */
 @Composable
-private fun CardBack(width: Dp, height: Dp) {
+private fun BackArtwork(width: Dp) {
     val measurer = rememberTextMeasurer()
     val layout = remember(width, measurer) {
         measurer.measure(
@@ -541,6 +538,11 @@ private fun CardBack(width: Dp, height: Dp) {
     }
 }
 
+@Composable
+private fun CardBack(width: Dp) {
+    BackArtwork(width)
+}
+
 /** 小牌背：黑底 + 红椭圆 + 黄色 UNO，按比例缩小真实牌背。 */
 @Composable
 fun MiniCardBack(
@@ -559,30 +561,7 @@ fun MiniCardBack(
         contentAlignment = Alignment.Center,
     ) {
         if (detailed) {
-            Canvas(Modifier.fillMaxSize()) {
-                rotate(-40f) {
-                    val ovalW = size.width * 1.5f
-                    val ovalH = size.height * 0.52f
-                    drawOval(
-                        color = UnoColors.Red,
-                        topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
-                        size = Size(ovalW, ovalH),
-                    )
-                }
-            }
-            Text(
-                text = "UNO",
-                color = UnoColors.Yellow,
-                fontSize = (width.value * 0.32f).sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.SansSerif,
-                maxLines = 1,
-                softWrap = false,
-                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-                modifier = Modifier
-                    .offset(x = (width.value * 0.04f).dp, y = (-width.value * 0.18f).dp)
-                    .rotate(-8f),
-            )
+            BackArtwork(width)
         }
     }
 }
