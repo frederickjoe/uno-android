@@ -38,15 +38,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -333,33 +330,19 @@ fun LobbyScreen(
 
 @Composable
 private fun UnoLogo() {
-    // 主界面 logo 做成万能牌：黑色牌面 + 四色斜椭圆 + 白色 UNO。
+    // 主界面 logo 直接复用牌背：黑底 + 红色斜椭圆 + 黄色 UNO。
+    val width = 78.dp
+    val height = 104.dp
     val shape = RoundedCornerShape(16.dp)
     Box(
         Modifier
-            .size(width = 78.dp, height = 104.dp)
+            .size(width = width, height = height)
             .shadow(14.dp, shape)
             .clip(shape)
-            .background(UnoColors.Wild)
+            .background(UnoColors.CardBack)
             .border(2.dp, Color(0xCCFFFFFF), shape),
-        contentAlignment = Alignment.Center,
     ) {
-        WildOval(Modifier.fillMaxSize())
-        Text(
-            text = "UNO",
-            color = Color.White,
-            fontSize = 25.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.SansSerif,
-            letterSpacing = 1.5.sp,
-            style = TextStyle(
-                shadow = Shadow(
-                    color = Color(0xCC000000),
-                    offset = Offset(0f, 2f),
-                    blurRadius = 8f,
-                ),
-            ),
-        )
+        BackArtwork(width = width)
     }
 }
 

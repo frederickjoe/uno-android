@@ -496,7 +496,7 @@ private fun DrawScope.drawWildMiniOval(center: Offset) {
 
 /** 牌背图形：黑底 + 红色大椭圆 + 黄色 UNO 字标（黑描边、白外描边）。 */
 @Composable
-private fun BackArtwork(width: Dp) {
+internal fun BackArtwork(width: Dp) {
     val measurer = rememberTextMeasurer()
     val layout = remember(width, measurer) {
         measurer.measure(
@@ -598,34 +598,4 @@ fun ColorDot(color: UnoColor, size: Dp = 16.dp) {
             .background(unoColor(color))
             .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(50)),
     )
-}
-
-/** 万能牌的四色斜椭圆；主界面 logo 也复用这套图案。 */
-@Composable
-internal fun WildOval(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        rotate(-45f) {
-            val ovalW = size.width * 1.04f
-            val ovalH = size.height * 0.50f
-            val left = (size.width - ovalW) / 2f
-            val top = (size.height - ovalH) / 2f
-            val ellipse = Path().apply {
-                addOval(Rect(left, top, left + ovalW, top + ovalH))
-            }
-            clipPath(ellipse) {
-                val halfW = ovalW / 2f
-                val halfH = ovalH / 2f
-                drawRect(UnoColors.Red, Offset(left, top), Size(halfW, halfH))
-                drawRect(UnoColors.Blue, Offset(left + halfW, top), Size(halfW, halfH))
-                drawRect(UnoColors.Yellow, Offset(left, top + halfH), Size(halfW, halfH))
-                drawRect(UnoColors.Green, Offset(left + halfW, top + halfH), Size(halfW, halfH))
-            }
-            drawOval(
-                color = UnoColors.CardWhite,
-                topLeft = Offset(left, top),
-                size = Size(ovalW, ovalH),
-                style = Stroke(width = 1.dp.toPx()),
-            )
-        }
-    }
 }
