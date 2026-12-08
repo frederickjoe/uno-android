@@ -183,8 +183,10 @@ private fun DrawScope.drawCenterSymbol(card: UnoCard, numberLayout: TextLayoutRe
 }
 
 private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult) {
-    val topLeft = Offset(size.width * 0.18f, size.height * 0.125f)
-    val bottomRight = Offset(size.width * 0.82f, size.height * 0.875f)
+    // 只有普通万能牌的迷你四色角标往中间收；+4 的角标保持原样。
+    val cornerY = if (card.type == UnoType.WILD) 0.155f else 0.125f
+    val topLeft = Offset(size.width * 0.18f, size.height * cornerY)
+    val bottomRight = Offset(size.width * 0.82f, size.height * (1f - cornerY))
     if (card.type == UnoType.WILD) {
         drawWildMiniOval(topLeft)
         drawWildMiniOval(bottomRight)
@@ -475,8 +477,8 @@ private fun DrawScope.drawDrawFourCenter(center: Offset) {
 
 /** 万能牌左上/右下角的迷你四色椭圆，跟着主斜椭圆一起倾斜。 */
 private fun DrawScope.drawWildMiniOval(center: Offset) {
-    val ovalW = size.width * 0.125f
-    val ovalH = size.height * 0.165f
+    val ovalW = size.width * 0.11f
+    val ovalH = size.height * 0.145f
     rotate(34f, pivot = center) {
         drawOval(
             color = Color.White,
