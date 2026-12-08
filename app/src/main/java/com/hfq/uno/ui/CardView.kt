@@ -361,10 +361,8 @@ private fun DrawScope.drawDrawTwoIcon(center: Offset) {
         )
     }
 
-    rotate(-24f, pivot = center) {
-        drawMiniCard(center + offset)
-        drawMiniCard(center - offset * 0.62f)
-    }
+    drawMiniCard(center + offset)
+    drawMiniCard(center - offset * 0.62f)
 }
 
 /** 四色椭圆：斜椭圆整体 -56°，竖向分隔线随椭圆倾斜，横向分隔线保持水平。 */
