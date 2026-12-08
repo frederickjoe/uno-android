@@ -219,8 +219,9 @@ private val OUTLINE_DIRECTIONS: List<Offset> = buildList {
 
 /** 禁止：白色圆环 + 白色斜杠，整体一圈黑描边，圆内保留牌底色。 */
 private fun DrawScope.drawSkipIcon(center: Offset, radius: Float) {
-    val outline = radius * 0.055f
-    val ringWidth = radius * 0.16f
+    // 与数字牌中央牌值的 0.020w 描边保持一致。
+    val outline = radius * 0.10f
+    val ringWidth = radius * 0.17f
     val innerRadius = radius - outline - ringWidth
     val outer = Path().apply {
         addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
