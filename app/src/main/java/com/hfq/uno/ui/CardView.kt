@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlatformTextStyle
@@ -186,7 +187,7 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
     val bottomRight = Offset(size.width * 0.82f, size.height * 0.875f)
     if (card.type == UnoType.WILD) {
         drawWildMiniOval(topLeft)
-        rotate(180f, pivot = bottomRight) { drawWildMiniOval(bottomRight) }
+        drawWildMiniOval(bottomRight)
     } else {
         drawOutlinedText(layout, topLeft, outline = size.width * 0.010f)
         drawOutlinedText(layout, bottomRight, outline = size.width * 0.010f, rotation = 180f)
@@ -367,10 +368,18 @@ private fun DrawScope.drawDrawTwoIcon(center: Offset) {
     }
 }
 
-/** 万能牌：白色大斜椭圆里的四色大椭圆，四格按牌面方向切分。 */
+/** 四色椭圆：斜椭圆整体 -56°，竖向分隔线随椭圆倾斜，横向分隔线保持水平。 */
 private fun DrawScope.drawWildColorEllipse(center: Offset) {
-    val ovalW = size.width * 1.10f
-    val ovalH = size.height * 0.42f
+    drawTiltedColorOval(center, size.width * 1.10f, size.height * 0.42f, size.width * 0.022f)
+}
+
+private fun DrawScope.drawTiltedColorOval(
+    center: Offset,
+    ovalW: Float,
+    ovalH: Float,
+    separator: Float,
+    rotation: Float = -56f,
+) {
     val rect = Rect(
         center.x - ovalW / 2f,
         center.y - ovalH / 2f,
@@ -380,17 +389,27 @@ private fun DrawScope.drawWildColorEllipse(center: Offset) {
     val ellipse = Path().apply { addOval(rect) }
     val matrix = Matrix().apply {
         translate(center.x, center.y)
-        rotateZ(-56f)
+        rotateZ(rotation)
         translate(-center.x, -center.y)
     }
     ellipse.transform(matrix)
     clipPath(ellipse) {
-        drawRect(UnoColors.Red, Offset(0f, 0f), Size(center.x, center.y))
-        drawRect(UnoColors.Blue, Offset(center.x, 0f), Size(size.width - center.x, center.y))
-        drawRect(UnoColors.Yellow, Offset(0f, center.y), Size(center.x, size.height - center.y))
-        drawRect(UnoColors.Green, Offset(center.x, center.y), Size(size.width - center.x, size.height - center.y))
-        val separator = size.width * 0.022f
-        drawLine(Color.White, Offset(center.x, 0f), Offset(center.x, size.height), separator)
+        clipRect(0f, 0f, size.width, center.y) {
+            rotate(rotation, pivot = center) {
+                drawRect(UnoColors.Red, Offset(0f, 0f), Size(center.x, size.height))
+                drawRect(UnoColors.Blue, Offset(center.x, 0f), Size(size.width - center.x, size.height))
+            }
+        }
+        clipRect(0f, center.y, size.width, size.height) {
+            rotate(rotation, pivot = center) {
+                drawRect(UnoColors.Yellow, Offset(0f, 0f), Size(center.x, size.height))
+                drawRect(UnoColors.Green, Offset(center.x, 0f), Size(size.width - center.x, size.height))
+            }
+        }
+        // 竖线随斜椭圆的角度倾斜，横线保持水平。
+        rotate(rotation, pivot = center) {
+            drawLine(Color.White, Offset(center.x, 0f), Offset(center.x, size.height), separator)
+        }
         drawLine(Color.White, Offset(0f, center.y), Offset(size.width, center.y), separator)
     }
 }
@@ -422,31 +441,18 @@ private fun DrawScope.drawDrawFourCenter(center: Offset) {
     }
 }
 
-/** 万能牌左上/右下角的迷你四色椭圆。 */
+/** 万能牌左上/右下角的迷你四色椭圆，跟着主斜椭圆一起倾斜。 */
 private fun DrawScope.drawWildMiniOval(center: Offset) {
     val ovalW = size.width * 0.15f
     val ovalH = size.height * 0.20f
-    drawOval(
-        color = Color.White,
-        topLeft = Offset(center.x - ovalW * 0.62f, center.y - ovalH * 0.62f),
-        size = Size(ovalW * 1.24f, ovalH * 1.24f),
-    )
-    val rect = Rect(
-        center.x - ovalW / 2f,
-        center.y - ovalH / 2f,
-        center.x + ovalW / 2f,
-        center.y + ovalH / 2f,
-    )
-    val ellipse = Path().apply { addOval(rect) }
-    clipPath(ellipse) {
-        drawRect(UnoColors.Red, Offset(rect.left, rect.top), Size(ovalW / 2f, ovalH / 2f))
-        drawRect(UnoColors.Blue, Offset(center.x, rect.top), Size(ovalW / 2f, ovalH / 2f))
-        drawRect(UnoColors.Yellow, Offset(rect.left, center.y), Size(ovalW / 2f, ovalH / 2f))
-        drawRect(UnoColors.Green, Offset(center.x, center.y), Size(ovalW / 2f, ovalH / 2f))
-        val separator = size.width * 0.008f
-        drawLine(Color.White, Offset(center.x, rect.top), Offset(center.x, rect.bottom), separator)
-        drawLine(Color.White, Offset(rect.left, center.y), Offset(rect.right, center.y), separator)
+    rotate(56f, pivot = center) {
+        drawOval(
+            color = Color.White,
+            topLeft = Offset(center.x - ovalW * 0.62f, center.y - ovalH * 0.62f),
+            size = Size(ovalW * 1.24f, ovalH * 1.24f),
+        )
     }
+    drawTiltedColorOval(center, ovalW, ovalH, size.width * 0.008f, rotation = 56f)
 }
 
 /** 牌背：黑底 + 红色大椭圆 + 黄色 UNO 字标（黑描边、白外描边）。 */
