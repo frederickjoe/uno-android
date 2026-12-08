@@ -361,9 +361,9 @@ private fun CardBack(width: Dp, height: Dp) {
         )
     }
     Canvas(Modifier.fillMaxSize()) {
-        rotate(-30f) {
+        rotate(-40f) {
             val ovalW = size.width * 1.5f
-            val ovalH = size.height * 0.66f
+            val ovalH = size.height * 0.52f
             drawOval(
                 color = UnoColors.Red,
                 topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
@@ -406,9 +406,9 @@ fun MiniCardBack(
     ) {
         if (detailed) {
             Canvas(Modifier.fillMaxSize()) {
-                rotate(-30f) {
+                rotate(-40f) {
                     val ovalW = size.width * 1.5f
-                    val ovalH = size.height * 0.66f
+                    val ovalH = size.height * 0.52f
                     drawOval(
                         color = UnoColors.Red,
                         topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
