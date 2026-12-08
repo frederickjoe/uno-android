@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -216,29 +217,50 @@ private val OUTLINE_DIRECTIONS: List<Offset> = buildList {
     }
 }
 
-/** 禁止：黑环 + 白斜杠（黑描边），圆内保留牌底色。 */
+/** 禁止：白色圆环 + 白色斜杠，整体一圈黑描边，圆内保留牌底色。 */
 private fun DrawScope.drawSkipIcon(center: Offset, radius: Float) {
-    val ring = radius * 0.20f
-    val bar = radius * 0.32f
-    val barOutline = radius * 0.065f
-    val circle = Path().apply {
+    val outline = radius * 0.055f
+    val ringWidth = radius * 0.16f
+    val innerRadius = radius - outline - ringWidth
+    val outer = Path().apply {
         addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
     }
-    clipPath(circle) {
-        rotate(-45f, pivot = center) {
-            drawRect(
-                color = Color.Black,
-                topLeft = Offset(center.x - radius, center.y - bar / 2f - barOutline),
-                size = Size(radius * 2f, bar + barOutline * 2f),
-            )
-            drawRect(
-                color = Color.White,
-                topLeft = Offset(center.x - radius, center.y - bar / 2f),
-                size = Size(radius * 2f, bar),
-            )
-        }
+    val inner = Path().apply {
+        addOval(
+            Rect(
+                center.x - innerRadius,
+                center.y - innerRadius,
+                center.x + innerRadius,
+                center.y + innerRadius,
+            ),
+        )
     }
-    drawCircle(Color.Black, radius - ring / 2f, center, style = Stroke(ring))
+    val ring = Path().apply { op(outer, inner, PathOperation.Difference) }
+
+    // 斜杠从下左到上右，裁到外圆内再与圆环合并。
+    val bar = radius * 0.30f
+    val dir = unitVector(1f, -1f)
+    val perp = unitVector(1f, 1f)
+    val slashRaw = Path().apply {
+        val a = center + dir * radius + perp * (bar / 2f)
+        val b = center + dir * radius - perp * (bar / 2f)
+        val c = center - dir * radius - perp * (bar / 2f)
+        val d = center - dir * radius + perp * (bar / 2f)
+        moveTo(a.x, a.y)
+        lineTo(b.x, b.y)
+        lineTo(c.x, c.y)
+        lineTo(d.x, d.y)
+        close()
+    }
+    val slash = Path().apply { op(slashRaw, outer, PathOperation.Intersect) }
+    val combined = Path().apply { op(ring, slash, PathOperation.Union) }
+
+    drawPath(
+        path = combined,
+        color = Color.Black,
+        style = Stroke(width = outline * 2f, join = StrokeJoin.Round),
+    )
+    drawPath(path = combined, color = Color.White)
 }
 
 /** 反转：两支白色块状箭头，黑描边，一上右下左。 */
