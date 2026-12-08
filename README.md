@@ -57,6 +57,7 @@
 <p align="center">
   <img src="docs/screenshots/round-over.png" width="240" alt="本局结束">
   <img src="docs/screenshots/multiplayer-home.png" width="240" alt="联机创建房间">
+  <img src="docs/screenshots/multiplayer-waiting.png" width="240" alt="联机等待室">
 </p>
 
 ## 构建与测试
@@ -75,7 +76,7 @@ export BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0
 ```bash
 cd <项目根目录>
 
-# 33 个单元测试
+# 36 个单元测试
 $GRADLE -p . testDebugUnitTest --console=plain
 
 # Debug APK
