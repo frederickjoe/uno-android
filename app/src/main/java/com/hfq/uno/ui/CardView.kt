@@ -475,8 +475,8 @@ private fun DrawScope.drawDrawFourCenter(center: Offset) {
 
 /** 万能牌左上/右下角的迷你四色椭圆，跟着主斜椭圆一起倾斜。 */
 private fun DrawScope.drawWildMiniOval(center: Offset) {
-    val ovalW = size.width * 0.15f
-    val ovalH = size.height * 0.20f
+    val ovalW = size.width * 0.125f
+    val ovalH = size.height * 0.165f
     rotate(34f, pivot = center) {
         drawOval(
             color = Color.White,
