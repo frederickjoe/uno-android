@@ -133,14 +133,14 @@ private fun DrawScope.drawSwoosh() {
     }
     // 白色椭圆只在彩面内部画，切线落在彩面边缘/内部，不会横穿白边。
     clipPath(face) {
-        rotate(-50f) {
-            val ovalW = size.width * 1.12f
-            val ovalH = size.height * 0.44f
+        rotate(-56f) {
+            val ovalW = size.width * 1.22f
+            val ovalH = size.height * 0.50f
             drawOval(
                 color = Color.White,
                 topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
                 size = Size(ovalW, ovalH),
-                style = Stroke(width = size.width * 0.048f),
+                style = Stroke(width = size.width * 0.050f),
             )
         }
     }
