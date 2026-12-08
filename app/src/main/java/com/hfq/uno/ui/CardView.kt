@@ -402,45 +402,47 @@ private fun DrawScope.drawTiltedColorOval(
         translate(-center.x, -center.y)
     }
     ellipse.transform(matrix)
+    // 填充矩形要比画布大，否则旋转后四角会漏出黑边。
+    val over = size.width * 2f
     clipPath(ellipse) {
         if (splitAlongXAxis) {
             // 长轴水平：上下两半再按长轴切成红/蓝、黄/绿。
             clipRect(0f, 0f, size.width, center.y) {
                 rotate(rotation, pivot = center) {
-                    drawRect(UnoColors.Red, Offset(0f, 0f), Size(size.width, center.y))
-                    drawRect(UnoColors.Blue, Offset(0f, center.y), Size(size.width, size.height - center.y))
+                    drawRect(UnoColors.Red, Offset(-over, -over), Size(over * 2f, over + center.y))
+                    drawRect(UnoColors.Blue, Offset(-over, center.y), Size(over * 2f, over * 2f))
                 }
             }
             clipRect(0f, center.y, size.width, size.height) {
                 rotate(rotation, pivot = center) {
-                    drawRect(UnoColors.Yellow, Offset(0f, 0f), Size(size.width, center.y))
-                    drawRect(UnoColors.Green, Offset(0f, center.y), Size(size.width, size.height - center.y))
+                    drawRect(UnoColors.Yellow, Offset(-over, -over), Size(over * 2f, over + center.y))
+                    drawRect(UnoColors.Green, Offset(-over, center.y), Size(over * 2f, over * 2f))
                 }
             }
             // 斜线沿长轴：左下到右上（也就是右上到左下）。
             rotate(rotation, pivot = center) {
-                drawLine(Color.White, Offset(0f, center.y), Offset(size.width, center.y), separator)
+                drawLine(Color.White, Offset(-over, center.y), Offset(over, center.y), separator)
             }
         } else {
             // 长轴竖直（角标小椭圆）：左右两半再按长轴切成红/蓝、黄/绿。
             clipRect(0f, 0f, size.width, center.y) {
                 rotate(rotation, pivot = center) {
-                    drawRect(UnoColors.Red, Offset(0f, 0f), Size(center.x, size.height))
-                    drawRect(UnoColors.Blue, Offset(center.x, 0f), Size(size.width - center.x, size.height))
+                    drawRect(UnoColors.Red, Offset(-over, -over), Size(over + center.x, over * 2f))
+                    drawRect(UnoColors.Blue, Offset(center.x, -over), Size(over * 2f, over * 2f))
                 }
             }
             clipRect(0f, center.y, size.width, size.height) {
                 rotate(rotation, pivot = center) {
-                    drawRect(UnoColors.Yellow, Offset(0f, 0f), Size(center.x, size.height))
-                    drawRect(UnoColors.Green, Offset(center.x, 0f), Size(size.width - center.x, size.height))
+                    drawRect(UnoColors.Yellow, Offset(-over, -over), Size(over + center.x, over * 2f))
+                    drawRect(UnoColors.Green, Offset(center.x, -over), Size(over * 2f, over * 2f))
                 }
             }
             rotate(rotation, pivot = center) {
-                drawLine(Color.White, Offset(center.x, 0f), Offset(center.x, size.height), separator)
+                drawLine(Color.White, Offset(center.x, -over), Offset(center.x, over), separator)
             }
         }
         // 横线始终保持水平。
-        drawLine(Color.White, Offset(0f, center.y), Offset(size.width, center.y), separator)
+        drawLine(Color.White, Offset(-over, center.y), Offset(over, center.y), separator)
     }
 }
 
