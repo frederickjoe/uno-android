@@ -67,6 +67,10 @@ class MainActivity : ComponentActivity() {
                     catcherSeat = intent.getIntExtra("catcher", 1),
                     targetSeat = intent.getIntExtra("target", 0),
                 )
+                "com.hfq.uno.DEBUG_BIG_HAND" -> vm.debugFillHand(
+                    seat = intent.getIntExtra("seat", 0),
+                    total = intent.getIntExtra("count", 18),
+                )
             }
         }
     }
@@ -90,6 +94,7 @@ class MainActivity : ComponentActivity() {
                 addAction("com.hfq.uno.DEBUG_PENALTY")
                 addAction("com.hfq.uno.DEBUG_UNO_BURST")
                 addAction("com.hfq.uno.DEBUG_REMOTE_CATCH")
+                addAction("com.hfq.uno.DEBUG_BIG_HAND")
             }
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(debugReceiver, filter, Context.RECEIVER_EXPORTED)

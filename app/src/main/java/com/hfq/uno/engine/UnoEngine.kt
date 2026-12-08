@@ -520,6 +520,35 @@ class UnoEngine(
         return true
     }
 
+    /** 调试：把手牌补到指定张数，检查手牌堆叠与横向滑动。 */
+    fun debugFillHand(seat: Int, total: Int = 18): Boolean {
+        val p = players.getOrNull(seat) ?: return false
+        if (phase != RoundPhase.PLAYING) return false
+        val types = listOf(
+            UnoType.NUMBER,
+            UnoType.NUMBER,
+            UnoType.SKIP,
+            UnoType.REVERSE,
+            UnoType.DRAW_TWO,
+            UnoType.NUMBER,
+            UnoType.WILD,
+            UnoType.WILD_DRAW_FOUR,
+        )
+        val colors = UnoColor.playableColors
+        p.hand.clear()
+        repeat(total.coerceIn(1, 30)) { i ->
+            val type = types[i % types.size]
+            val color = if (type.isWild) UnoColor.WILD else colors[i % colors.size]
+            p.hand += if (type == UnoType.NUMBER) {
+                UnoCard(color, type, (i % 9) + 1)
+            } else {
+                UnoCard(color, type)
+            }
+        }
+        p.calledUno = false
+        return true
+    }
+
     fun debugForceDrawFourChallenge(targetSeat: Int = 0, sourceHadMatchingColor: Boolean = true): Boolean {
         if (players.size < 2) return false
         if (phase != RoundPhase.PLAYING) return false

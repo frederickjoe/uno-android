@@ -329,6 +329,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
     }
 
+    /** 仅 debug 包：把手牌补到指定张数，检查堆叠与横向滑动。 */
+    fun debugFillHand(seat: Int = 0, total: Int = 18) {
+        if (engine?.debugFillHand(seat, total) == true) {
+            refresh()
+        }
+    }
+
     fun debugForceChallenge() {
         if (engine?.debugForceDrawFourChallenge(0) == true) {
             refresh()

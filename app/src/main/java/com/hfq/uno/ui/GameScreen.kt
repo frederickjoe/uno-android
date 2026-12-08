@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -81,6 +83,9 @@ import com.hfq.uno.R
 import com.hfq.uno.engine.UnoCard
 import com.hfq.uno.engine.UnoColor
 import com.hfq.uno.engine.UnoType
+
+/** 手牌叠放时每张至少露出的宽度，保证左上角白色牌值仍然看得清。 */
+private val MIN_HAND_STEP = 21.dp
 
 /** 真正的椭圆牌桌（CircleShape 在非正方形里会变成胶囊形）。 */
 private object TableShape : Shape {
@@ -1132,32 +1137,66 @@ private fun MyArea(
             if (count == 0) {
                 Text(text = "·", color = UnoColors.TextSecondary, fontSize = 18.sp)
             } else {
-                // 叠牌：每张只露出左侧一条，最后一张完整显示；宽度不够时自动压紧。
+                // 叠牌：每张只露出左侧一条，最后一张完整显示。
+                // 压紧到「左上角牌值刚好还能看清」就不再继续挤，改成整排可左右滑动，
+                // 避免牌多时一张张糊成同一条边。
                 val step = if (count <= 1) {
                     0.dp
                 } else {
-                    ((maxWidth - cardWidth) / (count - 1)).coerceIn(7.dp, 30.dp)
+                    ((maxWidth - cardWidth) / (count - 1)).coerceIn(MIN_HAND_STEP, 30.dp)
                 }
                 val totalWidth = cardWidth + step * (count - 1)
-                val startX = ((maxWidth - totalWidth) / 2).coerceAtLeast(0.dp)
-                ui.myHand.forEachIndexed { index, card ->
-                    val isPlayable = index in playable
-                    val isSelected = index == selectedIndex
-                    UnoCardFace(
-                        card = card,
-                        width = cardWidth,
-                        height = cardHeight,
-                        selected = isSelected,
-                        playable = isPlayable && ui.isMyTurn && !ui.animating,
-                        dimmed = !isPlayable && ui.isMyTurn && !ui.animating,
-                        onClick = { onSelect(index) },
-                        modifier = Modifier
-                            .offset(
-                                x = startX + step * index,
-                                y = if (isSelected) (-14).dp else 0.dp,
+                val needsScroll = totalWidth > maxWidth
+                val scrollState = rememberScrollState()
+                val contentStart = if (needsScroll) 0.dp else ((maxWidth - totalWidth) / 2).coerceAtLeast(0.dp)
+
+                // 选中被滑出屏幕的牌时，自动把它滚回可视区域。
+                val density = LocalDensity.current
+                LaunchedEffect(selectedIndex, needsScroll, count) {
+                    if (needsScroll && selectedIndex in 0 until count) {
+                        with(density) {
+                            val target = step * selectedIndex - (maxWidth - cardWidth) / 2
+                            scrollState.animateScrollTo(
+                                target.roundToPx().coerceIn(0, (totalWidth - maxWidth).roundToPx()),
                             )
-                            .zIndex(if (isSelected) 100f + index else index.toFloat()),
-                    )
+                        }
+                    }
+                }
+
+                val handModifier = if (needsScroll) {
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState)
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+                Box(handModifier) {
+                    Box(
+                        Modifier
+                            .width(totalWidth)
+                            .height(cardHeight + 16.dp)
+                            .offset(x = contentStart),
+                    ) {
+                        ui.myHand.forEachIndexed { index, card ->
+                            val isPlayable = index in playable
+                            val isSelected = index == selectedIndex
+                            UnoCardFace(
+                                card = card,
+                                width = cardWidth,
+                                height = cardHeight,
+                                selected = isSelected,
+                                playable = isPlayable && ui.isMyTurn && !ui.animating,
+                                dimmed = !isPlayable && ui.isMyTurn && !ui.animating,
+                                onClick = { onSelect(index) },
+                                modifier = Modifier
+                                    .offset(
+                                        x = step * index,
+                                        y = if (isSelected) (-14).dp else 0.dp,
+                                    )
+                                    .zIndex(if (isSelected) 100f + index else index.toFloat()),
+                            )
+                        }
+                    }
                 }
             }
         }

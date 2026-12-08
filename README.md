@@ -51,6 +51,10 @@
 </p>
 
 <p align="center">
+  <img src="docs/screenshots/hand-scroll.png" width="240" alt="手牌过多时可左右滑动">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/round-over.png" width="240" alt="本局结束">
   <img src="docs/screenshots/multiplayer-home.png" width="240" alt="联机创建房间">
 </p>
