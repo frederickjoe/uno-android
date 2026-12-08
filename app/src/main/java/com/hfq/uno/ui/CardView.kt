@@ -216,11 +216,11 @@ private val OUTLINE_DIRECTIONS: List<Offset> = buildList {
     }
 }
 
-/** 禁止：白色圆 + 黑环 + 斜杠。 */
+/** 禁止：黑环 + 白斜杠（黑描边），圆内保留牌底色。 */
 private fun DrawScope.drawSkipIcon(center: Offset, radius: Float) {
     val ring = radius * 0.20f
-    val bar = radius * 0.24f
-    drawCircle(Color.White, radius, center)
+    val bar = radius * 0.32f
+    val barOutline = radius * 0.065f
     val circle = Path().apply {
         addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
     }
@@ -228,6 +228,11 @@ private fun DrawScope.drawSkipIcon(center: Offset, radius: Float) {
         rotate(-45f, pivot = center) {
             drawRect(
                 color = Color.Black,
+                topLeft = Offset(center.x - radius, center.y - bar / 2f - barOutline),
+                size = Size(radius * 2f, bar + barOutline * 2f),
+            )
+            drawRect(
+                color = Color.White,
                 topLeft = Offset(center.x - radius, center.y - bar / 2f),
                 size = Size(radius * 2f, bar),
             )
