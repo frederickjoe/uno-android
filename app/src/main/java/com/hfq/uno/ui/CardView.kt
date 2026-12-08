@@ -477,7 +477,7 @@ private fun DrawScope.drawDrawFourCenter(center: Offset) {
 private fun DrawScope.drawWildMiniOval(center: Offset) {
     val ovalW = size.width * 0.15f
     val ovalH = size.height * 0.20f
-    rotate(46f, pivot = center) {
+    rotate(34f, pivot = center) {
         drawOval(
             color = Color.White,
             topLeft = Offset(center.x - ovalW * 0.62f, center.y - ovalH * 0.62f),
@@ -489,8 +489,8 @@ private fun DrawScope.drawWildMiniOval(center: Offset) {
         ovalW = ovalW,
         ovalH = ovalH,
         separator = size.width * 0.008f,
-        rotation = 46f,
-        // 角标小椭圆竖长，分隔线沿长轴，跟着椭圆一起顺时针倾斜。
+        rotation = 34f,
+        // 角标小椭圆竖长，长轴转到大斜椭圆同一角度。
         splitAlongXAxis = false,
     )
 }
