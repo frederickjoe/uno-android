@@ -56,27 +56,25 @@ fun UnoCardFace(
     height: Dp = 92.dp,
     faceUp: Boolean = true,
     selected: Boolean = false,
-    playable: Boolean = false,
     dimmed: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape((width.value * 0.115f).dp)
-    // 只有选中牌用金色描边；可出牌靠亮度/遮罩区分，不再整排金边。
-    val borderColor = when {
-        selected -> UnoColors.Gold
-        playable -> Color(0xFFFFFDF4)
-        else -> Color(0xFFE9E3D5)
-    }
-    val borderWidth = if (selected) 3.5.dp else if (playable) 1.5.dp else 1.dp
-    val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     val frontCard = card.takeIf { faceUp }
+    // 正面牌不再画最外圈细边；只有选中牌加金边，牌背保留白边。
+    val borderModifier = when {
+        selected -> Modifier.border(3.5.dp, UnoColors.Gold, shape)
+        frontCard == null -> Modifier.border(1.dp, Color(0xFFF2F0E8), shape)
+        else -> Modifier
+    }
+    val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Box(
         modifier
             .size(width = width, height = height)
             .shadow(if (selected) 16.dp else 6.dp, shape, clip = false)
             .clip(shape)
             .background(if (frontCard != null) UnoColors.CardWhite else UnoColors.CardBack)
-            .border(borderWidth, borderColor, shape)
+            .then(borderModifier)
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {

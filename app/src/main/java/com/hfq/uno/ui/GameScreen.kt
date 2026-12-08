@@ -1185,7 +1185,6 @@ private fun MyArea(
                                 width = cardWidth,
                                 height = cardHeight,
                                 selected = isSelected,
-                                playable = isPlayable && ui.isMyTurn && !ui.animating,
                                 dimmed = !isPlayable && ui.isMyTurn && !ui.animating,
                                 onClick = { onSelect(index) },
                                 modifier = Modifier
