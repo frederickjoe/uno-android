@@ -573,14 +573,14 @@ fun MiniCardBack(
             Text(
                 text = "UNO",
                 color = UnoColors.Yellow,
-                fontSize = (width.value * 0.30f).sp,
+                fontSize = (width.value * 0.32f).sp,
                 fontWeight = FontWeight.Black,
                 fontFamily = FontFamily.SansSerif,
                 maxLines = 1,
                 softWrap = false,
                 style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                 modifier = Modifier
-                    .offset(x = (width.value * 0.03f).dp, y = (-width.value * 0.12f).dp)
+                    .offset(x = (width.value * 0.04f).dp, y = (-width.value * 0.18f).dp)
                     .rotate(-8f),
             )
         }
