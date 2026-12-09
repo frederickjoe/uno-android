@@ -186,6 +186,11 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
     if (card.type == UnoType.WILD) {
         drawWildMiniOval(topLeft)
         drawWildMiniOval(bottomRight)
+    } else if (card.type == UnoType.REVERSE) {
+        // 反转牌的角标也用中央那两支块状箭头，别再用 ↺ 字体符号。
+        val unit = size.width * 0.080f
+        drawReverseIcon(topLeft, unit, outlineScale = 0.15f)
+        drawReverseIcon(bottomRight, unit, outlineScale = 0.15f)
     } else {
         drawOutlinedText(layout, topLeft, outline = size.width * 0.010f)
         drawOutlinedText(layout, bottomRight, outline = size.width * 0.010f, rotation = 180f)
