@@ -59,7 +59,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private var toastText: String? = null
 
     private val unoSafeJobs = HashMap<Int, Job>()
-    private val catchQueuedSeats = HashSet<Pair<Int, Int>>()
+    /** 动画期间新产生的罚抽飞牌先排在这里，等当前这批播完接着播，不打断当前动画。 */
+    private val extraFlights = ArrayDeque<CardFlightUi>()
     private val botCallJobs = HashMap<Int, Job>()
     private val catchJobs = HashMap<Int, Job>()
     /** 已经过了 100ms 保护期、允许别人点击抢喊的座位，由房主统一计时并下发。 */
@@ -167,6 +168,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         botCallJobs.clear()
         catchJobs.values.forEach { it.cancel() }
         catchJobs.clear()
+        extraFlights.clear()
         catchArmJobs.values.forEach { it.cancel() }
         catchArmJobs.clear()
         catchableSeats.clear()
@@ -241,26 +243,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         refresh()
     }
 
-    /** 抢喊同样不要求动画已经结束，点击排队到动画结束后生效。 */
+    /** 抢喊立即结算；罚抽飞牌会追加到当前动画队列后面，不打断正在播的牌。 */
     fun catchUno(targetSeat: Int) {
         val e = engine ?: return
-        if (!animationBusy) {
-            catchUnoNow(e, 0, targetSeat)
-        } else {
-            queueCatch(0, targetSeat)
-        }
-    }
-
-    private fun queueCatch(catcherSeat: Int, targetSeat: Int) {
-        val key = catcherSeat to targetSeat
-        if (catchQueuedSeats.contains(key)) return
-        val e = engine ?: return
-        catchQueuedSeats += key
-        viewModelScope.launch {
-            awaitIdle()
-            catchQueuedSeats -= key
-            catchUnoNow(e, catcherSeat, targetSeat)
-        }
+        catchUnoNow(e, 0, targetSeat)
     }
 
     private fun catchUnoNow(e: UnoEngine, catcherSeat: Int, targetSeat: Int) {
@@ -276,7 +262,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
         // 被抢后红框要立刻消失、抢喊特效也立刻开始，不等罚抽的飞牌动画。
         refresh()
-        afterMutation(before)
+        if (animationBusy) {
+            // 当前还有飞牌在播：把罚抽飞牌接到队列后面，避免取消当前动画。
+            extraFlights.addAll(flightsSince(before))
+        } else {
+            afterMutation(before)
+        }
     }
 
     fun respondChallenge(challengeIt: Boolean) {
@@ -430,7 +421,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             return
         }
         if (animationBusy) {
-            queueCatch(seat, target)
+            // 抢喊也立即结算，罚抽飞牌会追加到当前动画队列后面。
+            catchUnoNow(e, seat, target)
             return
         }
         catchUnoNow(e, seat, target)
@@ -494,19 +486,27 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     }
 
     private suspend fun playFlights(flights: List<CardFlightUi>) {
-        if (flights.isEmpty()) return
+        if (flights.isEmpty() && extraFlights.isEmpty()) return
         animationBusy = true
-        val lastFlightId = flights.last().id
-        // +4 挑战结算的罚抽要先把弹窗收起，否则飞行动画会被 Dialog 挡住。
-        if (flights.any { it.kind == com.hfq.uno.ui.FlightKind.DRAW }) {
-            ui = ui.copy(challenge = null)
-        }
+        var lastFlightId = -1L
         try {
-            for (flight in flights) {
-                applyVisualPlay(flight)
-                currentFlight = flight
-                ui = ui.copy(animating = true, flight = flight)
-                delay(CardFlightTiming.durationMs(flight))
+            var batch = flights
+            while (true) {
+                // 挑战结算的罚抽要先把底部面板收起，避免面板挡住飞牌。
+                if (batch.any { it.kind == com.hfq.uno.ui.FlightKind.DRAW }) {
+                    ui = ui.copy(challenge = null)
+                }
+                for (flight in batch) {
+                    lastFlightId = flight.id
+                    applyVisualPlay(flight)
+                    currentFlight = flight
+                    ui = ui.copy(animating = true, flight = flight)
+                    delay(CardFlightTiming.durationMs(flight))
+                }
+                // 播放期间抢 UNO 产生的罚抽飞牌接在后面，不打断当前动画。
+                if (extraFlights.isEmpty()) break
+                batch = extraFlights.toList()
+                extraFlights.clear()
             }
         } finally {
             currentFlight = null

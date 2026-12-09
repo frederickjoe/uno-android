@@ -43,7 +43,6 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     private var unoBurstSeq = 0L
     private var unoBurstSeat = -1
     private var unoBurstCatch = false
-    private val catchQueuedSeats = HashSet<Int>()
     private val sessionLog = ArrayDeque<String>()
 
     init {
@@ -222,18 +221,8 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     }
 
     fun catchUno(targetSeat: Int) {
-        if (catchQueuedSeats.contains(targetSeat)) return
-        if (!animating) {
-            mp.guestUno(targetSeat)
-            return
-        }
-        catchQueuedSeats += targetSeat
-        viewModelScope.launch {
-            while (animating) delay(40)
-            catchQueuedSeats -= targetSeat
-            val target = ui.players.getOrNull(targetSeat)
-            if (target?.needsUnoCall == true) mp.guestUno(targetSeat)
-        }
+        // 抢喊立即上行；房主会立刻结算，罚抽飞牌追加到当前动画队列后面。
+        mp.guestUno(targetSeat)
     }
 
     fun respondChallenge(challengeIt: Boolean) {
