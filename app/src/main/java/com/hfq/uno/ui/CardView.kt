@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -171,7 +170,7 @@ private fun DrawScope.drawCenterSymbol(card: UnoCard, numberLayout: TextLayoutRe
         }
 
         UnoType.SKIP -> drawSkipIcon(center, size.width * 0.195f)
-        UnoType.REVERSE -> drawReverseIcon(center, size.width * 0.145f)
+        UnoType.REVERSE -> drawReverseIcon(center, size.width * 0.230f)
         UnoType.DRAW_TWO -> drawDrawTwoIcon(center)
         UnoType.WILD -> drawWildColorEllipse(center)
         UnoType.WILD_DRAW_FOUR -> drawDrawFourCenter(center)
@@ -187,10 +186,10 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
         drawWildMiniOval(topLeft)
         drawWildMiniOval(bottomRight)
     } else if (card.type == UnoType.REVERSE) {
-        // 反转牌的角标也用中央那两支块状箭头，别再用 ↺ 字体符号。
-        val unit = size.width * 0.080f
-        drawReverseIcon(topLeft, unit, outlineScale = 0.15f)
-        drawReverseIcon(bottomRight, unit, outlineScale = 0.15f)
+        // 反转牌的角标也用中央同一套 S 形双箭头。
+        val unit = size.width * 0.130f
+        drawReverseIcon(topLeft, unit)
+        drawReverseIcon(bottomRight, unit)
     } else {
         drawOutlinedText(layout, topLeft, outline = size.width * 0.010f)
         drawOutlinedText(layout, bottomRight, outline = size.width * 0.010f, rotation = 180f)
@@ -294,55 +293,49 @@ private fun DrawScope.drawSkipIcon(center: Offset, radius: Float) {
     drawPath(path = combined, color = Color.White)
 }
 
-/** 反转：两支白色块状箭头，黑描边，一上右下左。 */
-private fun DrawScope.drawReverseIcon(center: Offset, unit: Float, outlineScale: Float = 0.17f) {
-    val dir = unitVector(1f, -1f)
-    val perp = unitVector(1f, 1f)
-    val offset = unit * 0.30f
-    val length = unit * 1.95f
-    val shaft = unit * 0.44f
-    val headW = unit * 0.92f
-    val headL = unit * 0.66f
+/** 反转：官方牌上的 S 形双箭头，白色填充 + 黑色描边。 */
+private fun DrawScope.drawReverseIcon(center: Offset, unit: Float, outlineScale: Float = 0.07f) {
+    // 从官方反转牌描下来的单支箭头轮廓（归一化坐标，中心 0,0，y 向下）。
+    // 另一支箭头直接旋转 180°，保证完全点对称。
+    val shape = floatArrayOf(
+        0.0191f, -0.7898f,
+        0.0318f, -0.7771f,
+        0.0573f, -0.7898f,
+        0.6115f, -0.7834f,
+        0.5350f, -0.2357f,
+        0.5159f, -0.1911f,
+        0.3631f, -0.3567f,
+        0.0573f, -0.0892f,
+        -0.2102f, 0.1146f,
+        -0.2675f, 0.0446f,
+        -0.3057f, -0.0701f,
+        -0.3057f, -0.1338f,
+        -0.2675f, -0.2484f,
+        -0.1210f, -0.4076f,
+        0.1401f, -0.6051f,
+        0.0127f, -0.7707f,
+        0.0191f, -0.7898f,
+    )
     val outline = unit * outlineScale
-    drawArrow(center - perp * offset, dir, length, shaft, headW, headL, outline)
-    drawArrow(center + perp * offset, Offset(-dir.x, -dir.y), length, shaft, headW, headL, outline)
-}
 
-private fun DrawScope.drawArrow(
-    center: Offset,
-    dir: Offset,
-    length: Float,
-    shaft: Float,
-    headW: Float,
-    headL: Float,
-    outline: Float,
-) {
-    val perp = Offset(-dir.y, dir.x)
-    val half = length / 2f
-    val tail = center - dir * half
-    val tip = center + dir * half
-    val neck = tip - dir * headL
-
-    fun point(base: Offset, lateral: Float): Offset = base + perp * lateral
-
-    val path = Path().apply {
-        val a = point(tail, shaft / 2f)
-        val b = point(neck, shaft / 2f)
-        val c = point(neck, headW / 2f)
-        val d = point(neck, -headW / 2f)
-        val e = point(neck, -shaft / 2f)
-        val f = point(tail, -shaft / 2f)
-        moveTo(a.x, a.y)
-        lineTo(b.x, b.y)
-        lineTo(c.x, c.y)
-        lineTo(tip.x, tip.y)
-        lineTo(d.x, d.y)
-        lineTo(e.x, e.y)
-        lineTo(f.x, f.y)
-        close()
+    fun drawArrow() {
+        val path = Path().apply {
+            var i = 0
+            while (i < shape.size) {
+                val x = center.x + shape[i] * unit
+                val y = center.y + shape[i + 1] * unit
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+                i += 2
+            }
+            close()
+        }
+        // 先画加倍的黑色描边，再用白填充盖住内侧，留下干净的外描边。
+        drawPath(path, Color.Black, style = Stroke(width = outline * 2f, join = StrokeJoin.Round))
+        drawPath(path, Color.White)
     }
-    drawPath(path, Color.White)
-    drawPath(path, Color.Black, style = Stroke(width = outline, join = StrokeJoin.Round, cap = StrokeCap.Round))
+
+    drawArrow()
+    rotate(180f, pivot = center) { drawArrow() }
 }
 
 /** +2：两张叠在一起的白色小卡牌。 */
