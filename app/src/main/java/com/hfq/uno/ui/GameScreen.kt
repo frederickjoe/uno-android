@@ -366,8 +366,18 @@ fun GameScreen(
         }
 
         ui.challenge?.let { challenge ->
-            if (ui.canRespondChallenge) {
-                ChallengeDialog(ui, challenge, onRespondChallenge)
+            if (challenge.targetSeat == ui.mySeat) {
+                // 收到 +4：不用弹窗，把接受/挑战按钮固定在屏幕最底下。
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ChallengeSheet(ui, challenge, onRespondChallenge)
+                }
             } else {
                 Box(
                     Modifier
@@ -1375,83 +1385,81 @@ private fun ActionButton(
 }
 
 @Composable
-private fun ChallengeDialog(
+private fun ChallengeSheet(
     ui: GameUi,
     challenge: ChallengeUi,
     onRespond: (Boolean) -> Unit,
 ) {
-    Dialog(onDismissRequest = {}) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(UnoColors.Panel)
-                .border(2.dp, UnoColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(22.dp))
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ColorDot(challenge.chosenColor, 20.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.game_challenge_title),
-                    color = UnoColors.Gold,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Black,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
+    // 非 modal 的底部面板：不遮暗牌桌，接受/挑战按钮固定在屏幕最底下。
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .widthIn(max = 480.dp)
+            .shadow(18.dp, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(UnoColors.Panel)
+            .border(2.dp, UnoColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ColorDot(challenge.chosenColor, 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.game_challenge_title),
+                color = UnoColors.Gold,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Black,
+            )
+            Spacer(Modifier.weight(1f))
             Text(
                 text = stringResource(R.string.game_challenge_penalty, challenge.penalty),
                 color = UnoColors.Danger,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(
-                    R.string.game_challenge_body,
-                    challenge.sourceName,
-                    challenge.targetName,
-                ),
-                color = UnoColors.TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(
+                R.string.game_challenge_body,
+                challenge.sourceName,
+                challenge.targetName,
+            ),
+            color = UnoColors.TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = stringResource(
+                R.string.game_challenge_hint,
+                challenge.sourceName,
+                colorName(challenge.previousColor),
+                challenge.penalty,
+                challenge.penalty + 2,
+            ),
+            color = UnoColors.TextSecondary,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ActionButton(
+                text = stringResource(R.string.game_accept, challenge.penalty),
+                enabled = !ui.animating,
+                modifier = Modifier.weight(1f),
+                onClick = { onRespond(false) },
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(
-                    R.string.game_challenge_hint,
-                    challenge.sourceName,
-                    colorName(challenge.previousColor),
-                    challenge.penalty,
-                    challenge.penalty + 2,
-                ),
-                color = UnoColors.TextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                textAlign = TextAlign.Center,
+            ActionButton(
+                text = stringResource(R.string.game_challenge),
+                enabled = !ui.animating,
+                modifier = Modifier.weight(1f),
+                primary = true,
+                onClick = { onRespond(true) },
             )
-            Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ActionButton(
-                    text = stringResource(R.string.game_accept, challenge.penalty),
-                    enabled = !ui.animating,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onRespond(false) },
-                )
-                ActionButton(
-                    text = stringResource(R.string.game_challenge),
-                    enabled = !ui.animating,
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                    onClick = { onRespond(true) },
-                )
-            }
         }
     }
 }
