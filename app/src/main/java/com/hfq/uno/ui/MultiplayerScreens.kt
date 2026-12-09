@@ -80,6 +80,9 @@ fun MultiplayerHomeScreen(vm: MultiplayerViewModel, onBack: () -> Unit) {
         val saved = prefs.getString("mp_difficulty", Difficulty.NORMAL.name)
         mutableStateOf(if (Difficulty.entries.any { it.name == saved }) saved else Difficulty.NORMAL.name)
     }
+    var turnSeconds by rememberSaveable {
+        mutableIntStateOf(prefs.getInt("mp_turn_seconds", 10).coerceIn(5, 60))
+    }
     val difficulty = Difficulty.entries.firstOrNull { it.name == difficultyName } ?: Difficulty.NORMAL
     val rooms by vm.rooms.collectAsState()
     val peers by vm.peers.collectAsState()
@@ -135,6 +138,7 @@ fun MultiplayerHomeScreen(vm: MultiplayerViewModel, onBack: () -> Unit) {
             .putInt("mp_seats", seats)
             .putInt("mp_bots", bots)
             .putString("mp_difficulty", difficulty.name)
+            .putInt("mp_turn_seconds", turnSeconds)
             .apply()
         vm.createRoom(
             roomName = finalName,
@@ -143,6 +147,7 @@ fun MultiplayerHomeScreen(vm: MultiplayerViewModel, onBack: () -> Unit) {
             seats = seats,
             bots = bots,
             difficulty = difficulty,
+            turnSeconds = turnSeconds,
         )
     }
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -333,6 +338,19 @@ fun MultiplayerHomeScreen(vm: MultiplayerViewModel, onBack: () -> Unit) {
                             }
                         }
                     }
+
+                    SectionLabel(stringResource(R.string.mp_turn_timer))
+                    StepSetting(
+                        valueText = stringResource(R.string.mp_turn_seconds_value, turnSeconds),
+                        onMinus = { turnSeconds = (turnSeconds - 5).coerceAtLeast(5) },
+                        onPlus = { turnSeconds = (turnSeconds + 5).coerceAtMost(60) },
+                    )
+                    Text(
+                        text = stringResource(R.string.mp_turn_timer_hint),
+                        color = UnoColors.TextSecondary,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(start = 2.dp),
+                    )
 
                     Spacer(Modifier.height(4.dp))
                     GoldButton(stringResource(R.string.mp_create_wait)) {

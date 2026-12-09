@@ -25,7 +25,8 @@ class MultiplayerViewModel(app: Application) : AndroidViewModel(app) {
         seats: Int,
         bots: Int,
         difficulty: Difficulty,
-    ) = mp.createRoom(roomName, name, avatar, seats, bots, difficulty)
+        turnSeconds: Int,
+    ) = mp.createRoom(roomName, name, avatar, seats, bots, difficulty, turnSeconds)
 
     fun hostStartGame() = mp.hostStartGame()
 

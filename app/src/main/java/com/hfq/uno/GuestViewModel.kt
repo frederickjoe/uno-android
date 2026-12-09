@@ -103,6 +103,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                 playerCount = config.optInt("playerCount", playerUis.size).coerceIn(2, 12),
                 startingHand = config.optInt("startingHand", 7),
                 difficulty = difficulty,
+                turnSeconds = config.optInt("turnSeconds", 10).coerceIn(5, 60),
             ),
             players = playerUis,
             mySeat = seat,

@@ -30,6 +30,22 @@ class GameUiSnapshotTest {
     }
 
     @Test
+    fun snapshotCarriesTurnTimerAndConfig() {
+        val e = UnoEngine(UnoConfig(playerCount = 3, turnSeconds = 15), seed = 14L)
+        e.startRound()
+        val withTimer = gameUiFromSnapshot(
+            e.snapshot(1, turnRemainingMs = 4321L),
+            mySeat = 1,
+            multiplayer = true,
+            guest = true,
+        )
+        assertEquals(15, withTimer.config.turnSeconds)
+        assertEquals(4321L, withTimer.turnRemainingMs)
+        val noTimer = gameUiFromSnapshot(e.snapshot(1), mySeat = 1, multiplayer = true, guest = true)
+        assertEquals(-1L, noTimer.turnRemainingMs)
+    }
+
+    @Test
     fun guestUiMapsChallengeAndAfterDraw() {
         val e = UnoEngine(UnoConfig(playerCount = 3), seed = 12L)
         e.startRound()

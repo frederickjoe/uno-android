@@ -97,6 +97,7 @@ class MultiplayerController(private val appContext: Context) {
     private var roomSeats = 4
     private var roomBots = 2
     private var roomDifficulty = Difficulty.NORMAL
+    private var roomTurnSeconds = 10
     private var hostName = tr(R.string.common_host)
     private var hostAvatar = "😎"
     private var roomLocked = false
@@ -177,12 +178,14 @@ class MultiplayerController(private val appContext: Context) {
         seats: Int,
         bots: Int,
         difficulty: Difficulty,
+        turnSeconds: Int = 10,
     ) {
         clearError()
         val w = ensureWifi() ?: return
         roomSeats = seats.coerceIn(2, 12)
         roomBots = bots.coerceIn(0, roomSeats - 1)
         roomDifficulty = difficulty
+        roomTurnSeconds = turnSeconds.coerceIn(5, 60)
         hostName = name
         hostAvatar = avatar
         _roomName.value = roomName
@@ -320,8 +323,9 @@ class MultiplayerController(private val appContext: Context) {
             playerCount = total,
             startingHand = 7,
             difficulty = roomDifficulty,
+            turnSeconds = roomTurnSeconds,
         )
-        val configJson = Protocol.configJson(total, 7, roomDifficulty.name)
+        val configJson = Protocol.configJson(total, 7, roomDifficulty.name, roomTurnSeconds)
         val playersJson = JSONArray()
         playersJson.put(Protocol.roomPlayer(0, hostName, hostAvatar, isHost = true, isBot = false))
         humans.forEach { h ->

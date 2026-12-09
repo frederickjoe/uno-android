@@ -1,5 +1,6 @@
 package com.hfq.uno.ui
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,6 +41,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,12 +53,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
@@ -529,6 +534,8 @@ private fun SeatRing(
     val count = ui.players.size
     if (count == 0) return
     val geometry = ringGeometry(containerWidth, containerHeight)
+    val turnTotalMs = ui.config.turnSeconds.coerceIn(5, 60) * 1000L
+    val showTurnTimer = ui.multiplayer && !ui.roundOver && ui.challenge == null
     ui.players.forEach { player ->
         val (centerX, centerY) = seatCenter(ui, containerWidth, containerHeight, player.seat)
         PlayerChip(
@@ -536,6 +543,12 @@ private fun SeatRing(
             // 房主会晚 100ms 才把 catchable 置真，保证本人的 UNO 按钮先出现。
             catchable = !player.isMe && player.catchable &&
                 ui.challenge == null && !ui.roundOver,
+            turnRemainingMs = if (showTurnTimer && player.seat == ui.currentSeat) {
+                ui.turnRemainingMs
+            } else {
+                -1L
+            },
+            turnTotalMs = turnTotalMs,
             modifier = Modifier
                 .offset(
                     x = centerX - geometry.seatW / 2,
@@ -890,11 +903,14 @@ private fun PlayerChip(
     player: PlayerUi,
     catchable: Boolean,
     modifier: Modifier,
+    turnRemainingMs: Long = -1L,
+    turnTotalMs: Long = 0L,
     onCatchUno: () -> Unit,
 ) {
+    val showTurnArc = player.isTurn && turnRemainingMs >= 0L && turnTotalMs > 0L
     val ring = when {
         catchable -> UnoColors.Danger
-        player.isTurn -> UnoColors.Gold
+        player.isTurn && !showTurnArc -> UnoColors.Gold
         else -> Color(0x22FFFFFF)
     }
     Box(modifier) {
@@ -906,7 +922,7 @@ private fun PlayerChip(
                     if (catchable) UnoColors.Danger.copy(alpha = 0.45f) else Color.Transparent,
                 )
                 .border(
-                    if (catchable || player.isTurn) 2.dp else 1.dp,
+                    if (catchable || (player.isTurn && !showTurnArc)) 2.dp else 1.dp,
                     ring,
                     RoundedCornerShape(14.dp),
                 )
@@ -963,6 +979,14 @@ private fun PlayerChip(
             }
         }
 
+        if (showTurnArc) {
+            TurnCountdownArc(
+                remainingMs = turnRemainingMs,
+                totalMs = turnTotalMs,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+
         // 获胜数做成右上角的小金牌，画在框外沿，不参与头像框的高度计算。
         if (player.roundWins > 0) {
             WinsBadge(
@@ -972,6 +996,52 @@ private fun PlayerChip(
                     .offset(x = 5.dp, y = (-6).dp),
             )
         }
+    }
+}
+
+@Composable
+private fun TurnCountdownArc(
+    remainingMs: Long,
+    totalMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    var progress by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(remainingMs, totalMs) {
+        val initial = (remainingMs.toFloat() / totalMs).coerceIn(0f, 1f)
+        val started = SystemClock.elapsedRealtime()
+        progress = initial
+        while (progress > 0f) {
+            withFrameNanos { }
+            val elapsed = (SystemClock.elapsedRealtime() - started).toFloat()
+            progress = (initial - elapsed / totalMs).coerceAtLeast(0f)
+        }
+    }
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val inset = stroke / 2f
+        val radius = 14.dp.toPx() - inset
+        val corner = CornerRadius(radius, radius)
+        val rect = Rect(inset, inset, size.width - inset, size.height - inset)
+        // 底轨：让金边缩短后仍能看到头像框边界。
+        drawRoundRect(
+            color = UnoColors.Gold.copy(alpha = 0.22f),
+            topLeft = rect.topLeft,
+            size = rect.size,
+            cornerRadius = corner,
+            style = Stroke(width = stroke),
+        )
+        if (progress <= 0f) return@Canvas
+        val path = Path().apply { addRoundRect(RoundRect(rect, corner)) }
+        val measure = PathMeasure().apply { setPath(path, false) }
+        val length = measure.length
+        if (length <= 0f) return@Canvas
+        val visible = Path()
+        measure.getSegment(0f, length * progress.coerceIn(0f, 1f), visible, true)
+        drawPath(
+            path = visible,
+            color = UnoColors.Gold,
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
     }
 }
 

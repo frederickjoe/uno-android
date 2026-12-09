@@ -32,6 +32,8 @@ data class UnoConfig(
     val playerCount: Int = 4,
     val startingHand: Int = 7,
     val difficulty: Difficulty = Difficulty.NORMAL,
+    /** 联机回合倒计时秒数；单机模式不使用。 */
+    val turnSeconds: Int = 10,
 )
 
 class UnoPlayer(
@@ -650,6 +652,8 @@ class UnoEngine(
         viewerSeat: Int,
         eventLimit: Int = 40,
         catchableSeats: Set<Int>? = null,
+        /** 房主算出的当前回合剩余毫秒；-1 表示当前不显示倒计时。 */
+        turnRemainingMs: Long = -1L,
     ): JSONObject {
         val playerArray = JSONArray()
         players.forEach { p ->
@@ -701,13 +705,15 @@ class UnoEngine(
             .put("top", topCard?.toJson() ?: JSONObject())
             .put("drawCount", drawCount)
             .put("discardCount", discardCount)
+            .put("turnRemainingMs", turnRemainingMs)
             .put("players", playerArray)
             .put("events", eventArray)
             .put("eventTotal", events.size)
             .put("config", JSONObject()
                 .put("playerCount", players.size)
                 .put("startingHand", config.startingHand)
-                .put("difficulty", config.difficulty.name))
+                .put("difficulty", config.difficulty.name)
+                .put("turnSeconds", config.turnSeconds))
             .put("challenge", challengeJson ?: JSONObject.NULL)
             .put("challengeId", challengeId)
     }

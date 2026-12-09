@@ -60,6 +60,8 @@ data class GameUi(
     val afterDrawCardIndex: Int = -1,
     val pendingDraw: Int = 0,
     val challenge: ChallengeUi? = null,
+    /** 联机当前回合剩余毫秒；-1 表示不显示倒计时。 */
+    val turnRemainingMs: Long = -1L,
     val roundNumber: Int = 0,
     val roundOver: Boolean = false,
     val winnerSeat: Int = -1,
@@ -106,6 +108,7 @@ fun gameUiFromSnapshot(
         playerCount = configObj.optInt("playerCount", 4).coerceIn(2, 12),
         startingHand = configObj.optInt("startingHand", 7),
         difficulty = difficulty,
+        turnSeconds = configObj.optInt("turnSeconds", 10).coerceIn(5, 60),
     )
     val currentSeat = obj.optInt("currentSeat", 0)
     val players = ArrayList<PlayerUi>()
@@ -193,6 +196,7 @@ fun gameUiFromSnapshot(
         afterDrawCardIndex = obj.optInt("afterDrawCardIndex", -1),
         pendingDraw = pendingDraw,
         challenge = challenge,
+        turnRemainingMs = obj.optLong("turnRemainingMs", -1L),
         roundNumber = obj.optInt("round", 1),
         roundOver = phase == RoundPhase.ROUND_OVER,
         winnerSeat = obj.optInt("winnerSeat", -1),

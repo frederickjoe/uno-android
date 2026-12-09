@@ -146,6 +146,9 @@
     <string name="mp_bots_value">%1$d bots</string>
     <string name="mp_seats_left">%1$d seats left for friends</string>
     <string name="mp_bot_difficulty">Bot difficulty</string>
+    <string name="mp_turn_timer">Turn timer</string>
+    <string name="mp_turn_seconds_value">%1$d s</string>
+    <string name="mp_turn_timer_hint">When time runs out, the player auto-plays a card, or draws if none is playable.</string>
     <string name="mp_create_wait">Create room &amp; wait</string>
     <string name="mp_nearby_hint">Phones must be in the same room with Wi-Fi on. No router or internet needed.</string>
     <string name="mp_search_nearby">Search nearby</string>

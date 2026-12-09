@@ -146,6 +146,9 @@
     <string name="mp_bots_value">%1$d 个</string>
     <string name="mp_seats_left">还能加入 %1$d 位朋友</string>
     <string name="mp_bot_difficulty">机器人难度</string>
+    <string name="mp_turn_timer">回合倒计时</string>
+    <string name="mp_turn_seconds_value">%1$d 秒</string>
+    <string name="mp_turn_timer_hint">超时自动打出第一张能出的牌；都不能出就摸一张。</string>
     <string name="mp_create_wait">创建并等待</string>
     <string name="mp_nearby_hint">手机打开 WLAN、在同一间屋里即可，不需要路由器或互联网。</string>
     <string name="mp_search_nearby">搜索附近房间</string>

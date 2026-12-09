@@ -79,10 +79,11 @@ object Protocol {
             .put("host", isHost)
             .put("bot", isBot)
 
-    fun configJson(playerCount: Int, startingHand: Int, difficulty: String): JSONObject = JSONObject()
+    fun configJson(playerCount: Int, startingHand: Int, difficulty: String, turnSeconds: Int): JSONObject = JSONObject()
         .put("playerCount", playerCount)
         .put("startingHand", startingHand)
         .put("difficulty", difficulty)
+        .put("turnSeconds", turnSeconds)
 
     fun decode(line: String): JSONObject? = runCatching {
         val obj = JSONObject(line)

@@ -2,6 +2,7 @@ package com.hfq.uno
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,6 +17,7 @@ import com.hfq.uno.engine.UnoColor
 import com.hfq.uno.engine.UnoConfig
 import com.hfq.uno.engine.UnoEngine
 import com.hfq.uno.engine.UnoEvent
+import com.hfq.uno.engine.UnoPlayer
 import com.hfq.uno.i18n.PlayerNames
 import com.hfq.uno.i18n.tr
 import com.hfq.uno.net.Mp
@@ -65,6 +67,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private val catchArmJobs = HashMap<Int, Job>()
     private var challengeTimerJob: Job? = null
     private var challengeTimerId = -1
+
+    /** 联机回合倒计时：房主权威计时，客人只按快照里的剩余毫秒本地播放。 */
+    private var turnTimerJob: Job? = null
+    private var turnTimerDeadline = 0L
+    private var turnTimerRound = -1
+    private var turnTimerSeat = -1
 
     /** 跨局保留的完整日志，供牌桌左上角的日志面板展开查看。 */
     private val sessionLog = ArrayDeque<String>()
@@ -165,6 +173,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         challengeTimerJob?.cancel()
         challengeTimerJob = null
         challengeTimerId = -1
+        turnTimerJob?.cancel()
+        turnTimerJob = null
+        turnTimerDeadline = 0L
+        turnTimerRound = -1
+        turnTimerSeat = -1
         sessionLog.clear()
         syncedLogRound = -1
         syncedLogCount = 0
@@ -526,8 +539,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
 
     private fun refresh() {
         val e = engine ?: return
+        armTurnTimer(e)
         trackUnoBurst(e)
-        val obj = e.snapshot(0, catchableSeats = catchableSeats)
+        val remaining = turnRemainingMs(e)
+        val obj = e.snapshot(0, catchableSeats = catchableSeats, turnRemainingMs = remaining)
         val parsed = gameUiFromSnapshot(
             obj = obj,
             mySeat = 0,
@@ -551,8 +566,89 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         if (!animationBusy) scheduleTimers()
         if (mpMode) {
             Mp.get(getApplication()).broadcastState { seat ->
-                e.snapshot(seat, catchableSeats = catchableSeats).toString()
+                e.snapshot(seat, catchableSeats = catchableSeats, turnRemainingMs = remaining).toString()
             }
+        }
+    }
+
+    /**
+     * 房主按回合开始时间计时；同一座位连续操作（摸牌后过牌等）不重置。
+     * 动画播放期间不启动新计时，等下一个玩家真正能动时再开始。
+     */
+    private fun armTurnTimer(e: UnoEngine) {
+        val active = mpMode && e.phase == RoundPhase.PLAYING &&
+            e.challenge == null && !animationBusy
+        if (!active) {
+            if (!mpMode || e.phase != RoundPhase.PLAYING || e.challenge != null) {
+                turnTimerJob?.cancel()
+                turnTimerJob = null
+                turnTimerDeadline = 0L
+                turnTimerRound = -1
+                turnTimerSeat = -1
+            }
+            return
+        }
+        val seat = e.currentSeat
+        if (turnTimerRound == e.roundNumber && turnTimerSeat == seat) return
+        turnTimerRound = e.roundNumber
+        turnTimerSeat = seat
+        val totalMs = e.config.turnSeconds.coerceIn(5, 60) * 1000L
+        turnTimerDeadline = SystemClock.elapsedRealtime() + totalMs
+        turnTimerJob?.cancel()
+        turnTimerJob = viewModelScope.launch {
+            delay(totalMs)
+            awaitIdle()
+            if (!isActive) return@launch
+            val current = engine ?: return@launch
+            if (current.phase != RoundPhase.PLAYING || current.challenge != null) return@launch
+            if (current.roundNumber != turnTimerRound || current.currentSeat != turnTimerSeat) return@launch
+            turnTimerJob = null
+            driveJob?.cancel()
+            driveJob = null
+            val before = current.events.size
+            autoPlayOrDraw(current, seat)
+            afterMutation(before)
+        }
+    }
+
+    private fun turnRemainingMs(e: UnoEngine): Long {
+        if (!mpMode || e.phase != RoundPhase.PLAYING || e.challenge != null) return -1L
+        if (turnTimerRound != e.roundNumber || turnTimerSeat != e.currentSeat) return -1L
+        if (turnTimerDeadline <= 0L) return -1L
+        return (turnTimerDeadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+    }
+
+    /** 倒计时到点：自动打出第一张能出的牌；一张都出不了就摸牌并结束回合。 */
+    private fun autoPlayOrDraw(e: UnoEngine, seat: Int) {
+        val p = e.players.getOrNull(seat) ?: return
+        if (e.afterDrawSeat == seat) {
+            e.passAfterDraw(seat)
+            return
+        }
+        val index = e.playableIndices(seat).firstOrNull()
+        if (index != null) {
+            val card = p.hand.getOrNull(index) ?: return
+            // 最后一张自动出牌前先替玩家喊 UNO，否则引擎会拒绝出牌。
+            if (p.needsUnoCall) e.declareUno(seat)
+            val color = if (card.isWild) autoWildColor(p) else null
+            e.playCard(seat, index, color)
+            return
+        }
+        // 没有能出的牌：摸一张；如果摸到的牌刚好能出，也直接结束回合。
+        if (e.drawCard(seat).ok && e.afterDrawSeat == seat) {
+            e.passAfterDraw(seat)
+        }
+    }
+
+    private fun autoWildColor(p: UnoPlayer): UnoColor {
+        val counts = UnoColor.playableColors.associateWith { color ->
+            p.hand.count { it.color == color }
+        }
+        val best = counts.values.maxOrNull() ?: 0
+        return if (best > 0) {
+            counts.filterValues { it == best }.keys.random()
+        } else {
+            UnoColor.playableColors.random()
         }
     }
 
