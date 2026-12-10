@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -66,8 +67,11 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -101,6 +105,134 @@ private object TableShape : Shape {
     ): Outline {
         val path = Path().apply { addOval(Rect(0f, 0f, size.width, size.height)) }
         return Outline.Generic(path)
+    }
+}
+
+/** 桌沿辉光用的高亮色：比牌面色更亮更饱和，在深色木边和背景上都看得清。 */
+private fun glowColorFor(color: UnoColor): Color = when (color) {
+    UnoColor.RED -> Color(0xFFFF5A5A)
+    UnoColor.YELLOW -> Color(0xFFFFD54A)
+    UnoColor.GREEN -> Color(0xFF4ADE80)
+    UnoColor.BLUE -> Color(0xFF5AA2FF)
+    UnoColor.WILD -> UnoColors.Gold
+}
+
+/**
+ * 桌沿辉光的 Paint/Shader 持有者：着色器只在颜色或尺寸变化时重建，
+ * 逐帧只更新旋转矩阵，避免每帧分配。
+ */
+private class GlowRingShaders {
+    val sine = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val erase = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
+    }
+    val rotate = android.graphics.Matrix()
+    val rect = android.graphics.RectF()
+    private var sineKey: Any? = null
+    private var eraseKey: Any? = null
+
+    /** 整圈明暗按两条完整正弦曲线分布（cos 采样，两个周期），最亮 0.62、最暗 0.14，柔和可读。 */
+    fun updateSine(color: Color, cx: Float, cy: Float, w: Float, h: Float) {
+        val key = Triple(color.toArgb(), w, h)
+        if (sineKey == key) return
+        sineKey = key
+        val n = 64
+        val colors = IntArray(n + 1)
+        val positions = FloatArray(n + 1)
+        for (i in 0..n) {
+            val t = i.toFloat() / n
+            positions[i] = t
+            val s = 0.5f + 0.5f * cos(2.0 * PI * 2 * t).toFloat()
+            colors[i] = color.copy(alpha = 0.14f + 0.48f * s).toArgb()
+        }
+        sine.shader = android.graphics.SweepGradient(cx, cy, colors, positions)
+    }
+
+    /**
+     * 径向渐变擦除（在按椭圆缩放的画布上画单位圆）：
+     * 台面以内全部擦掉；桌沿轮廓处全保留；向外平滑衰减，到光带外沿减到 0。
+     * rampPx 是贴着桌沿的内侧软边宽度，让光带内沿柔和地压在木边上。
+     */
+    fun updateErase(w: Float, h: Float, band: Float, rampPx: Float) {
+        if (eraseKey == w to h) return
+        eraseKey = w to h
+        val rAvg = (w / 2f + h / 2f) / 2f + band
+        val rim = (1f - band / rAvg).coerceIn(0.05f, 0.95f)
+        val rest = 1f - rim
+        val colors = intArrayOf(
+            Color.White.toArgb(),
+            Color.White.toArgb(),
+            Color.White.copy(alpha = 0f).toArgb(),
+            Color.White.copy(alpha = 0.42f).toArgb(),
+            Color.White.copy(alpha = 0.83f).toArgb(),
+            Color.White.toArgb(),
+        )
+        val stops = floatArrayOf(
+            0f,
+            (rim - rampPx / rAvg).coerceAtLeast(0f),
+            rim,
+            rim + 0.30f * rest,
+            rim + 0.65f * rest,
+            1f,
+        )
+        erase.shader = android.graphics.RadialGradient(
+            0f, 0f, 1f, colors, stops, android.graphics.Shader.TileMode.CLAMP,
+        )
+    }
+}
+
+/**
+ * 牌桌外沿向外发光的动态辉光：整圈都有光，明暗沿圆周按一条完整正弦曲线分布，
+ * 最亮处贴着桌沿轮廓、向外渐隐成柔和光晕，随时间绕桌沿旋转，转向跟随出牌方向；
+ * 颜色跟随当前牌色。
+ */
+@Composable
+private fun TableGlowRing(glowColor: Color, clockwise: Boolean, modifier: Modifier = Modifier) {
+    val phase = remember { mutableFloatStateOf(0f) }
+    val animatedColor by animateColorAsState(
+        targetValue = glowColor,
+        animationSpec = tween(durationMillis = 450),
+        label = "tableGlowColor",
+    )
+    LaunchedEffect(clockwise) {
+        val dir = if (clockwise) 1f else -1f
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (last != 0L) {
+                    val dt = (now - last) / 1_000_000_000f
+                    phase.floatValue = (phase.floatValue + 110f * dt * dir).mod(360f)
+                }
+                last = now
+            }
+        }
+    }
+    val shaders = remember { GlowRingShaders() }
+    Canvas(modifier) {
+        val band = 13.dp.toPx() // 光带宽度：从桌沿轮廓向外渐隐的范围
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+            // 光带向桌外延伸 band，层边界和填充椭圆都要外扩，别被画布边界裁掉。
+            shaders.rect.set(-band, -band, w + band, h + band)
+            val saveCount = native.saveLayer(shaders.rect, null)
+            // 1) 用正弦明暗的 sweep 渐变填满外扩椭圆，再旋转渐变让最亮处绕桌沿转动。
+            shaders.updateSine(animatedColor, cx, cy, w, h)
+            shaders.rotate.setRotate(phase.floatValue, cx, cy)
+            shaders.sine.shader?.setLocalMatrix(shaders.rotate)
+            native.drawOval(shaders.rect, shaders.sine)
+            // 2) 径向渐变擦除：台面以内和光带外沿都擦掉，只留桌沿向外的一圈柔和光晕。
+            shaders.updateErase(w, h, band, 2.dp.toPx())
+            native.save()
+            native.translate(cx, cy)
+            native.scale(cx + band, cy + band)
+            native.drawCircle(0f, 0f, 1f, shaders.erase)
+            native.restore()
+            native.restoreToCount(saveCount)
+        }
     }
 }
 
@@ -263,6 +395,12 @@ fun GameScreen(
                             .matchParentSize()
                             .padding(28.dp)
                             .border(1.dp, Color(0x1AFFFFFF), TableShape),
+                    )
+                    // 桌沿动态辉光：颜色=当前牌色，转向=出牌方向。
+                    TableGlowRing(
+                        glowColor = glowColorFor(ui.currentColor),
+                        clockwise = ui.direction > 0,
+                        modifier = Modifier.matchParentSize(),
                     )
                 }
                 CenterTable(
@@ -799,10 +937,12 @@ private fun CardFlightLayer(
         )
     }
     val (seatX, seatY) = seatCenter(ui, containerWidth, containerHeight, flight.seat)
+    // 与 CenterTable 新布局对齐：牌堆+顶牌成对居中（58dp + 14dp 间隔 + 66dp），
+    // 卡片行中心大约在牌桌中心上方 19dp（下方留了状态文字）。
     val center = containerWidth / 2
-    val midY = containerHeight / 2 - 8.dp
-    val drawPileCenter = center - 58.dp to midY
-    val discardCenter = center + 18.dp to midY
+    val midY = containerHeight / 2 - 19.dp
+    val drawPileCenter = center - 40.dp to midY
+    val discardCenter = center + 36.dp to midY
     val from = when (flight.kind) {
         FlightKind.PLAY -> seatX - cardW / 2 to seatY - cardH / 2
         FlightKind.DRAW -> drawPileCenter.first - cardW / 2 to drawPileCenter.second - cardH / 2
@@ -1089,7 +1229,7 @@ private fun CenterTable(ui: GameUi, onDraw: () -> Unit, modifier: Modifier = Mod
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // 牌堆
                 Box(
@@ -1130,23 +1270,6 @@ private fun CenterTable(ui: GameUi, onDraw: () -> Unit, modifier: Modifier = Mod
                     )
                 } else {
                     Box(Modifier.size(66.dp, 96.dp))
-                }
-                // 方向与颜色
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = if (ui.direction > 0) "⟳" else "⟲",
-                        color = UnoColors.Gold,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Black,
-                    )
-                    ColorDot(ui.currentColor, 20.dp)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = colorName(ui.currentColor),
-                        color = UnoColors.TextPrimary,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
                 }
             }
 
