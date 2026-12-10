@@ -52,6 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
@@ -80,6 +83,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -131,19 +135,27 @@ private class GlowRingShaders {
     private var sineKey: Any? = null
     private var eraseKey: Any? = null
 
-    /** 整圈明暗按两条完整正弦曲线分布（cos 采样，两个周期），最亮 0.62、最暗 0.14，柔和可读。 */
-    fun updateSine(color: Color, cx: Float, cy: Float, w: Float, h: Float) {
-        val key = Triple(color.toArgb(), w, h)
+    /** 整圈明暗按三条完整正弦曲线分布（cos 采样，三个周期），在 [minAlpha] 与 [peakAlpha] 之间柔和起伏。 */
+    fun updateSine(
+        color: Color,
+        cx: Float,
+        cy: Float,
+        w: Float,
+        h: Float,
+        minAlpha: Float,
+        peakAlpha: Float,
+    ) {
+        val key = listOf(color.toArgb(), w, h, minAlpha, peakAlpha)
         if (sineKey == key) return
         sineKey = key
-        val n = 64
+        val n = 96
         val colors = IntArray(n + 1)
         val positions = FloatArray(n + 1)
         for (i in 0..n) {
             val t = i.toFloat() / n
             positions[i] = t
-            val s = 0.5f + 0.5f * cos(2.0 * PI * 2 * t).toFloat()
-            colors[i] = color.copy(alpha = 0.14f + 0.48f * s).toArgb()
+            val s = 0.5f + 0.5f * cos(2.0 * PI * 3 * t).toFloat()
+            colors[i] = color.copy(alpha = minAlpha + (peakAlpha - minAlpha) * s).toArgb()
         }
         sine.shader = android.graphics.SweepGradient(cx, cy, colors, positions)
     }
@@ -163,16 +175,20 @@ private class GlowRingShaders {
             Color.White.toArgb(),
             Color.White.toArgb(),
             Color.White.copy(alpha = 0f).toArgb(),
-            Color.White.copy(alpha = 0.42f).toArgb(),
-            Color.White.copy(alpha = 0.83f).toArgb(),
+            Color.White.copy(alpha = 0.35f).toArgb(),
+            Color.White.copy(alpha = 0.62f).toArgb(),
+            Color.White.copy(alpha = 0.85f).toArgb(),
+            Color.White.toArgb(),
             Color.White.toArgb(),
         )
         val stops = floatArrayOf(
             0f,
             (rim - rampPx / rAvg).coerceAtLeast(0f),
             rim,
-            rim + 0.30f * rest,
+            rim + 0.22f * rest,
+            rim + 0.45f * rest,
             rim + 0.65f * rest,
+            rim + 0.85f * rest,
             1f,
         )
         erase.shader = android.graphics.RadialGradient(
@@ -182,17 +198,25 @@ private class GlowRingShaders {
 }
 
 /**
- * 牌桌外沿向外发光的动态辉光：整圈都有光，明暗沿圆周按一条完整正弦曲线分布，
- * 最亮处贴着桌沿轮廓、向外渐隐成柔和光晕，随时间绕桌沿旋转，转向跟随出牌方向；
- * 颜色跟随当前牌色。
+ * 沿椭圆/圆形外沿向外发光的动态辉光：整圈都有光，明暗沿圆周按三条正弦曲线分布，
+ * 最亮处贴着轮廓、向外渐隐成柔和光晕，随时间绕轮廓旋转，转向跟随出牌方向；
+ * 颜色跟随当前牌色。[ovalInset] 用来在更大的画布内缩出真正发光的轮廓（例如按钮）。
  */
 @Composable
-private fun TableGlowRing(glowColor: Color, clockwise: Boolean, modifier: Modifier = Modifier) {
+private fun GlowRing(
+    glowColor: Color,
+    clockwise: Boolean,
+    bandDp: Dp = 15.dp,
+    ovalInset: Dp = 0.dp,
+    minAlpha: Float = 0.14f,
+    peakAlpha: Float = 0.62f,
+    modifier: Modifier = Modifier,
+) {
     val phase = remember { mutableFloatStateOf(0f) }
     val animatedColor by animateColorAsState(
         targetValue = glowColor,
         animationSpec = tween(durationMillis = 450),
-        label = "tableGlowColor",
+        label = "glowRingColor",
     )
     LaunchedEffect(clockwise) {
         val dir = if (clockwise) 1f else -1f
@@ -209,26 +233,27 @@ private fun TableGlowRing(glowColor: Color, clockwise: Boolean, modifier: Modifi
     }
     val shaders = remember { GlowRingShaders() }
     Canvas(modifier) {
-        val band = 13.dp.toPx() // 光带宽度：从桌沿轮廓向外渐隐的范围
-        val w = size.width
-        val h = size.height
-        val cx = w / 2f
-        val cy = h / 2f
+        val band = bandDp.toPx() // 光带宽度：从轮廓向外渐隐的范围
+        val inset = ovalInset.toPx()
+        val w = size.width - inset * 2f
+        val h = size.height - inset * 2f
+        val cx = size.width / 2f
+        val cy = size.height / 2f
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
-            // 光带向桌外延伸 band，层边界和填充椭圆都要外扩，别被画布边界裁掉。
-            shaders.rect.set(-band, -band, w + band, h + band)
+            // 光带向轮廓外延伸 band，层边界和填充椭圆都要外扩，别被画布边界裁掉。
+            shaders.rect.set(inset - band, inset - band, inset + w + band, inset + h + band)
             val saveCount = native.saveLayer(shaders.rect, null)
-            // 1) 用正弦明暗的 sweep 渐变填满外扩椭圆，再旋转渐变让最亮处绕桌沿转动。
-            shaders.updateSine(animatedColor, cx, cy, w, h)
+            // 1) 用正弦明暗的 sweep 渐变填满轮廓，再旋转渐变让最亮处绕轮廓转动。
+            shaders.updateSine(animatedColor, cx, cy, w, h, minAlpha, peakAlpha)
             shaders.rotate.setRotate(phase.floatValue, cx, cy)
             shaders.sine.shader?.setLocalMatrix(shaders.rotate)
             native.drawOval(shaders.rect, shaders.sine)
-            // 2) 径向渐变擦除：台面以内和光带外沿都擦掉，只留桌沿向外的一圈柔和光晕。
+            // 2) 径向渐变擦除：轮廓以内和光带外沿都擦掉，只留轮廓向外的一圈柔和光晕。
             shaders.updateErase(w, h, band, 2.dp.toPx())
             native.save()
             native.translate(cx, cy)
-            native.scale(cx + band, cy + band)
+            native.scale(w / 2f + band, h / 2f + band)
             native.drawCircle(0f, 0f, 1f, shaders.erase)
             native.restore()
             native.restoreToCount(saveCount)
@@ -301,6 +326,11 @@ fun GameScreen(
     var wildIndex by remember { mutableStateOf<Int?>(null) }
     var showLeaveConfirm by remember { mutableStateOf(false) }
     var logExpanded by rememberSaveable { mutableStateOf(false) }
+    // 牌堆 / 顶牌在容器里的真实位置：飞牌动画直接落到它们身上，避免布局变化时对不齐。
+    var containerOrigin by remember { mutableStateOf(Offset.Zero) }
+    var drawPileCenter by remember { mutableStateOf<Offset?>(null) }
+    var discardCenter by remember { mutableStateOf<Offset?>(null) }
+    val density = LocalDensity.current
 
     BackHandler { showLeaveConfirm = true }
 
@@ -333,7 +363,8 @@ fun GameScreen(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 4.dp)
+                    .onGloballyPositioned { containerOrigin = it.positionInRoot() },
             ) {
                 Box(
                     Modifier
@@ -397,7 +428,7 @@ fun GameScreen(
                             .border(1.dp, Color(0x1AFFFFFF), TableShape),
                     )
                     // 桌沿动态辉光：颜色=当前牌色，转向=出牌方向。
-                    TableGlowRing(
+                    GlowRing(
                         glowColor = glowColorFor(ui.currentColor),
                         clockwise = ui.direction > 0,
                         modifier = Modifier.matchParentSize(),
@@ -406,6 +437,10 @@ fun GameScreen(
                 CenterTable(
                     ui = ui,
                     onDraw = onDraw,
+                    onPileCenters = { draw, discard ->
+                        drawPileCenter = draw
+                        discardCenter = discard
+                    },
                     modifier = Modifier
                         .align(Alignment.Center)
                         .widthIn(max = 300.dp),
@@ -420,6 +455,8 @@ fun GameScreen(
                     ui = ui,
                     containerWidth = maxWidth,
                     containerHeight = maxHeight,
+                    drawPileCenter = drawPileCenter?.toContainerDp(containerOrigin, density),
+                    discardCenter = discardCenter?.toContainerDp(containerOrigin, density),
                 )
                 UnoCallBurst(
                     ui = ui,
@@ -471,34 +508,51 @@ fun GameScreen(
         // 自己剩一张且没喊 UNO：屏幕中央的大按钮。飞行动画期间也保持显示，
         // 否则机器人连续出牌时按钮会不停闪烁，根本点不到。
         if (ui.needsMyUnoCall && !ui.roundOver) {
+            // 外层留出光带宽度，按钮本体居中；辉光颜色跟随当前牌色。
+            val glowBand = 18.dp
             Box(
                 Modifier
                     .align(Alignment.Center)
                     .offset(y = (-24).dp)
-                    .size(112.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(Color(0xFFFF6B6B), UnoColors.Red, Color(0xFF8E1B26)),
-                        ),
-                    )
-                    .border(4.dp, Color(0xFFFFF1B8), CircleShape)
-                    .clickable { onCallUno() },
+                    .size(112.dp + glowBand * 2),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "UNO!",
-                        color = Color.White,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Black,
-                    )
-                    Text(
-                        text = stringResource(R.string.game_uno_center),
-                        color = Color(0xFFFFE9A3),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                GlowRing(
+                    glowColor = glowColorFor(ui.currentColor),
+                    clockwise = ui.direction > 0,
+                    bandDp = glowBand,
+                    ovalInset = glowBand,
+                    minAlpha = 0.34f,
+                    peakAlpha = 1f,
+                    modifier = Modifier.matchParentSize(),
+                )
+                Box(
+                    Modifier
+                        .size(112.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(Color(0xFFFF6B6B), UnoColors.Red, Color(0xFF8E1B26)),
+                            ),
+                        )
+                        .border(4.dp, Color(0xFFFFF1B8), CircleShape)
+                        .clickable { onCallUno() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "UNO!",
+                            color = Color.White,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        Text(
+                            text = stringResource(R.string.game_uno_center),
+                            color = Color(0xFFFFE9A3),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         }
@@ -921,10 +975,15 @@ private fun CardFlightLayer(
     ui: GameUi,
     containerWidth: Dp,
     containerHeight: Dp,
+    drawPileCenter: DpOffset? = null,
+    discardCenter: DpOffset? = null,
 ) {
     val flight = ui.flight ?: return
     val cardW = 46.dp
     val cardH = 68.dp
+    // 出牌飞行结束时正好和弃牌堆顶牌一样大，落点是无缝接上的。
+    val targetW = 66.dp
+    val targetH = 96.dp
     val progress = remember(flight.id) { Animatable(0f) }
     LaunchedEffect(flight.id) {
         progress.snapTo(0f)
@@ -937,38 +996,44 @@ private fun CardFlightLayer(
         )
     }
     val (seatX, seatY) = seatCenter(ui, containerWidth, containerHeight, flight.seat)
-    // 与 CenterTable 新布局对齐：牌堆+顶牌成对居中（58dp + 14dp 间隔 + 66dp），
-    // 卡片行中心大约在牌桌中心上方 19dp（下方留了状态文字）。
-    val center = containerWidth / 2
-    val midY = containerHeight / 2 - 19.dp
-    val drawPileCenter = center - 40.dp to midY
-    val discardCenter = center + 36.dp to midY
-    val from = when (flight.kind) {
-        FlightKind.PLAY -> seatX - cardW / 2 to seatY - cardH / 2
-        FlightKind.DRAW -> drawPileCenter.first - cardW / 2 to drawPileCenter.second - cardH / 2
+    // 牌堆和顶牌的真实中心由 CenterTable 量出来；没量到之前用布局计算值兜底。
+    val drawCenter = drawPileCenter ?: DpOffset(
+        x = containerWidth / 2 - 40.dp,
+        y = containerHeight / 2 - 19.dp,
+    )
+    val discardTarget = discardCenter ?: DpOffset(
+        x = containerWidth / 2 + 36.dp,
+        y = containerHeight / 2 - 19.dp,
+    )
+    val fromCenter = when (flight.kind) {
+        FlightKind.PLAY -> DpOffset(seatX, seatY)
+        FlightKind.DRAW -> drawCenter
     }
-    val to = when (flight.kind) {
-        FlightKind.PLAY -> discardCenter.first - cardW / 2 to discardCenter.second - cardH / 2
-        FlightKind.DRAW -> seatX - cardW / 2 to seatY - cardH / 2
+    val toCenter = when (flight.kind) {
+        FlightKind.PLAY -> discardTarget
+        FlightKind.DRAW -> DpOffset(seatX, seatY)
     }
     val p = progress.value
-    val x = from.first + (to.first - from.first) * p
-    val yBase = from.second + (to.second - from.second) * p
+    // 出牌：从座位上的小卡片一路长大到和顶牌同尺寸。
+    val w = if (flight.kind == FlightKind.PLAY) cardW + (targetW - cardW) * p else cardW
+    val h = if (flight.kind == FlightKind.PLAY) cardH + (targetH - cardH) * p else cardH
+    val cx = fromCenter.x + (toCenter.x - fromCenter.x) * p
+    val cyBase = fromCenter.y + (toCenter.y - fromCenter.y) * p
     val lift = when (flight.kind) {
         FlightKind.PLAY -> 26.dp
         FlightKind.DRAW -> 14.dp
     }
-    val y = yBase - lift * sin(PI * p).toFloat()
+    val cy = cyBase - lift * sin(PI * p).toFloat()
     Box(
         Modifier
-            .offset(x = x, y = y)
+            .offset(x = cx - w / 2, y = cy - h / 2)
             .zIndex(500f),
     ) {
         if (flight.kind == FlightKind.PLAY) {
             UnoCardFace(
                 card = flight.card,
-                width = cardW,
-                height = cardH,
+                width = w,
+                height = h,
                 faceUp = true,
                 selected = true,
             )
@@ -1224,7 +1289,19 @@ private fun WinsBadge(wins: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CenterTable(ui: GameUi, onDraw: () -> Unit, modifier: Modifier = Modifier) {
+private fun CenterTable(
+    ui: GameUi,
+    onDraw: () -> Unit,
+    onPileCenters: ((drawPile: Offset, discard: Offset) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    var drawPileAnchor by remember { mutableStateOf<Offset?>(null) }
+    var discardAnchor by remember { mutableStateOf<Offset?>(null) }
+    LaunchedEffect(drawPileAnchor, discardAnchor) {
+        val draw = drawPileAnchor ?: return@LaunchedEffect
+        val discard = discardAnchor ?: return@LaunchedEffect
+        onPileCenters?.invoke(draw, discard)
+    }
     Box(modifier, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(
@@ -1236,6 +1313,7 @@ private fun CenterTable(ui: GameUi, onDraw: () -> Unit, modifier: Modifier = Mod
                     Modifier
                         .width(58.dp)
                         .height(84.dp)
+                        .onGloballyPositioned { drawPileAnchor = it.centerInRoot() }
                         .clickable(enabled = ui.canDraw, onClick = onDraw),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1262,14 +1340,19 @@ private fun CenterTable(ui: GameUi, onDraw: () -> Unit, modifier: Modifier = Mod
                 val top = ui.topCard.takeUnless {
                     ui.guest && ui.animating && ui.flight?.kind == FlightKind.PLAY
                 }
-                if (top != null) {
-                    UnoCardFace(
-                        card = top,
-                        width = 66.dp,
-                        height = 96.dp,
-                    )
-                } else {
-                    Box(Modifier.size(66.dp, 96.dp))
+                // 固定 66x96 的槽位：无论有没有顶牌都在，飞牌动画用它作为落点。
+                Box(
+                    Modifier
+                        .size(66.dp, 96.dp)
+                        .onGloballyPositioned { discardAnchor = it.centerInRoot() },
+                ) {
+                    if (top != null) {
+                        UnoCardFace(
+                            card = top,
+                            width = 66.dp,
+                            height = 96.dp,
+                        )
+                    }
                 }
             }
 
@@ -1296,19 +1379,28 @@ private fun CenterTable(ui: GameUi, onDraw: () -> Unit, modifier: Modifier = Mod
                 fontWeight = if (ui.isMyTurn) FontWeight.Bold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
             )
-            ui.log.lastOrNull()?.let { line ->
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = line,
-                    color = UnoColors.TextSecondary.copy(alpha = 0.8f),
-                    fontSize = 9.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            // 预留一行日志的高度：第一张牌打出、日志出现时不会把上面的牌堆顶上去。
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = ui.log.lastOrNull().orEmpty().ifBlank { " " },
+                color = UnoColors.TextSecondary.copy(alpha = 0.8f),
+                fontSize = 9.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
         }
     }
+}
+
+/** 控件中心在根窗口坐标系里的位置。 */
+private fun LayoutCoordinates.centerInRoot(): Offset =
+    positionInRoot() + Offset(size.width / 2f, size.height / 2f)
+
+/** 把根坐标里的中心点换算成相对动画容器左上角的 Dp 偏移。 */
+private fun Offset.toContainerDp(origin: Offset, density: Density): DpOffset {
+    val p = this - origin
+    return with(density) { DpOffset(p.x.toDp(), p.y.toDp()) }
 }
 
 @Composable
