@@ -33,31 +33,14 @@
 
 <p align="center">
   <img src="docs/screenshots/lobby.png" width="240" alt="大厅">
-  <img src="docs/screenshots/avatars.png" width="240" alt="头像选择">
   <img src="docs/screenshots/game.png" width="240" alt="牌桌">
+  <img src="docs/screenshots/multiplayer.png" width="240" alt="联机创建房间">
 </p>
 
 <p align="center">
+  <img src="docs/screenshots/uno.png" width="240" alt="喊 UNO">
   <img src="docs/screenshots/challenge.png" width="240" alt="+4 挑战">
-  <img src="docs/screenshots/uno-catch.png" width="240" alt="抢喊 UNO">
-  <img src="docs/screenshots/uno-catch-burst.png" width="240" alt="抢喊 UNO 特效">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/uno-burst.png" width="240" alt="喊 UNO 特效">
-  <img src="docs/screenshots/flight.png" width="240" alt="出牌飞行动画">
-  <img src="docs/screenshots/wild.png" width="240" alt="万能牌">
-  <img src="docs/screenshots/log.png" width="240" alt="可展开日志">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/hand-scroll.png" width="240" alt="手牌过多时可左右滑动">
-</p>
-
-<p align="center">
   <img src="docs/screenshots/round-over.png" width="240" alt="本局结束">
-  <img src="docs/screenshots/multiplayer-home.png" width="240" alt="联机创建房间">
-  <img src="docs/screenshots/multiplayer-waiting.png" width="240" alt="联机等待室">
 </p>
 
 ## 构建与测试
