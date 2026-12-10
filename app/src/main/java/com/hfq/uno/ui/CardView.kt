@@ -60,12 +60,7 @@ fun UnoCardFace(
 ) {
     val shape = RoundedCornerShape((width.value * 0.115f).dp)
     val frontCard = card.takeIf { faceUp }
-    // 正面牌不画外边框，选中靠上移 + 阴影表达；牌背保留白边。
-    val borderModifier = if (frontCard == null) {
-        Modifier.border(1.dp, Color(0xFFF2F0E8), shape)
-    } else {
-        Modifier
-    }
+    // 牌背的白边直接画在 BackArtwork 里，宽度和正面彩面四周的白边一致。
     val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Box(
         modifier
@@ -73,7 +68,6 @@ fun UnoCardFace(
             .shadow(if (selected) 16.dp else 6.dp, shape, clip = false)
             .clip(shape)
             .background(if (frontCard != null) UnoColors.CardWhite else UnoColors.CardBack)
-            .then(borderModifier)
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -489,9 +483,12 @@ private fun DrawScope.drawWildMiniOval(center: Offset) {
     )
 }
 
-/** 牌背图形：黑底 + 红色大椭圆 + 黄色 UNO 字标（黑描边、白外描边）。 */
+/**
+ * 牌背图形：黑底 + 红色大椭圆 + 黄色 UNO 字标（黑描边、白外描边）。
+ * [compact] 用于头像框里的小牌背：椭圆按比例收小，避免在 14dp 宽度下糊成一整块红。
+ */
 @Composable
-internal fun BackArtwork(width: Dp) {
+internal fun BackArtwork(width: Dp, compact: Boolean = false) {
     val measurer = rememberTextMeasurer()
     val layout = remember(width, measurer) {
         measurer.measure(
@@ -507,23 +504,46 @@ internal fun BackArtwork(width: Dp) {
         )
     }
     Canvas(Modifier.fillMaxSize()) {
-        rotate(-40f) {
-            val ovalW = size.width * 1.5f
-            val ovalH = size.height * 0.52f
-            drawOval(
-                color = UnoColors.Red,
-                topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
-                size = Size(ovalW, ovalH),
+        val widthPx = size.width
+        // 和正面完全一致：白卡底 + 内缩 5.5% 宽的彩面，白边粗细相同。
+        val margin = widthPx * 0.055f
+        val radius = CornerRadius(widthPx * 0.075f)
+        val innerTopLeft = Offset(margin, margin)
+        val innerSize = Size(size.width - margin * 2f, size.height - margin * 2f)
+        drawRect(UnoColors.CardWhite)
+        drawRoundRect(UnoColors.CardBack, innerTopLeft, innerSize, radius)
+        val face = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    Rect(innerTopLeft, innerSize),
+                    radius,
+                    radius,
+                    radius,
+                    radius,
+                ),
             )
+        }
+        // 红椭圆沿用正面 swoosh 的角度；小牌背按比例收一点，避免在头像框里糊成一整块红。
+        clipPath(face) {
+            rotate(-56f) {
+                val ovalW = widthPx * if (compact) 0.98f else 1.22f
+                val ovalH = size.height * if (compact) 0.42f else 0.50f
+                drawOval(
+                    color = UnoColors.Red,
+                    topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
+                    size = Size(ovalW, ovalH),
+                )
+            }
         }
         val center = Offset(size.width / 2f, size.height / 2f)
         val topLeft = Offset(
             center.x - layout.size.width / 2f,
             center.y - layout.size.height / 2f,
         )
-        rotate(-8f, pivot = center) {
-            drawTextOutline(layout, topLeft, size.width * 0.030f, Color.White)
-            drawTextOutline(layout, topLeft, size.width * 0.020f, Color(0xFF121212))
+        // UNO 字标顺着红椭圆的斜度排布。
+        rotate(-32f, pivot = center) {
+            drawTextOutline(layout, topLeft, widthPx * 0.030f, Color.White)
+            drawTextOutline(layout, topLeft, widthPx * 0.020f, Color(0xFF121212))
             drawText(
                 textLayoutResult = layout,
                 color = UnoColors.Yellow,
@@ -552,11 +572,18 @@ fun MiniCardBack(
             .size(width, height)
             .clip(shape)
             .background(UnoColors.CardBack)
-            .border(0.7.dp, Color(0xF2FFFFFF), shape),
+            // 叠在下面的牌只露白边；最上面那张由 BackArtwork 自己画同等比例的白边和白卡底。
+            .then(
+                if (detailed) {
+                    Modifier
+                } else {
+                    Modifier.border(0.7.dp, Color(0xF2FFFFFF), shape)
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (detailed) {
-            BackArtwork(width)
+            BackArtwork(width = width, compact = true)
         }
     }
 }

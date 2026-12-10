@@ -339,8 +339,7 @@ private fun UnoLogo() {
             .size(width = width, height = height)
             .shadow(14.dp, shape)
             .clip(shape)
-            .background(UnoColors.CardBack)
-            .border(2.dp, Color(0xCCFFFFFF), shape),
+            .background(UnoColors.CardBack),
     ) {
         BackArtwork(width = width)
     }
