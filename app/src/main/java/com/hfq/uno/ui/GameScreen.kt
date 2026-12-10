@@ -985,6 +985,8 @@ private fun CardFlightLayer(
     val targetW = 66.dp
     val targetH = 96.dp
     val progress = remember(flight.id) { Animatable(0f) }
+    // 渐隐用线性时间轴单独驱动：飞行的 p 带缓动，末尾走得很快，直接拿 p 算透明度看不出淡出。
+    val fadeProgress = remember(flight.id) { Animatable(0f) }
     LaunchedEffect(flight.id) {
         progress.snapTo(0f)
         progress.animateTo(
@@ -992,6 +994,16 @@ private fun CardFlightLayer(
             animationSpec = tween(
                 durationMillis = CardFlightTiming.durationMs(flight).toInt(),
                 easing = FastOutSlowInEasing,
+            ),
+        )
+    }
+    LaunchedEffect(flight.id) {
+        fadeProgress.snapTo(0f)
+        fadeProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = CardFlightTiming.durationMs(flight).toInt(),
+                easing = LinearEasing,
             ),
         )
     }
@@ -1024,6 +1036,13 @@ private fun CardFlightLayer(
         FlightKind.DRAW -> 14.dp
     }
     val cy = cyBase - lift * sin(PI * p).toFloat()
+    // 摸牌/罚抽落到玩家手里时渐隐，不要在最后一帧突然消失；出牌要保持不透明地压在顶牌上。
+    // 用线性时间轴算：最后 38% 的时间里从 1 淡到 0，收得自然又不至于飞一半就变透明。
+    val flightAlpha = if (flight.kind == FlightKind.DRAW) {
+        ((1f - fadeProgress.value) / 0.38f).coerceIn(0f, 1f)
+    } else {
+        1f
+    }
     Box(
         Modifier
             .offset(x = cx - w / 2, y = cy - h / 2)
@@ -1038,6 +1057,9 @@ private fun CardFlightLayer(
                 selected = true,
             )
         } else {
+            // 渐隐必须逐个子元素加 alpha：给整层加 alpha 会生成和布局同尺寸的离屏层，
+            // 把叠放的牌背和「×N」角标向右/向上探出的部分裁掉。
+            val fadeModifier = Modifier.graphicsLayer { alpha = flightAlpha }
             val backs = flight.count.coerceIn(1, 3)
             repeat(backs) { index ->
                 UnoCardFace(
@@ -1045,22 +1067,25 @@ private fun CardFlightLayer(
                     width = cardW,
                     height = cardH,
                     faceUp = false,
-                    modifier = Modifier.offset(x = (index * 4).dp, y = (-index * 4).dp),
+                    modifier = Modifier
+                        .offset(x = (index * 4).dp, y = (-index * 4).dp)
+                        .then(fadeModifier),
                 )
             }
             if (flight.count > 1) {
                 Box(
                     Modifier
                         .offset(x = cardW - 6.dp, y = (-12).dp)
+                        .then(fadeModifier)
                         .clip(RoundedCornerShape(8.dp))
                         .background(UnoColors.Red)
                         .border(1.dp, Color(0xFFFFE9A3), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
-                        text = "×${flight.count}",
+                        text = flight.count.toString(),
                         color = Color.White,
-                        fontSize = 9.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Black,
                     )
                 }
