@@ -928,18 +928,16 @@ class UnoEngine(
         if (!noMercy || phase != RoundPhase.PLAYING) return false
         p.hand.clear()
         val colors = UnoColor.playableColors
-        colors.forEachIndexed { i, color ->
+        colors.forEach { color ->
             p.hand += UnoCard(color, UnoType.DRAW_FOUR)
-            if (i == 0) {
-                p.hand += UnoCard(color, UnoType.DISCARD_ALL)
-            }
         }
         p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_REVERSE_DRAW_FOUR)
         p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_SIX)
         p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_TEN)
         p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_COLOR_ROULETTE)
-        // 放在最后，展开时整张“跳过所有人”能完整显示，方便检查中央圆形箭头。
         p.hand += UnoCard(colors.first(), UnoType.SKIP_EVERYONE)
+        // 放在最后，展开时整张弃同色能完整显示。
+        p.hand += UnoCard(colors.first(), UnoType.DISCARD_ALL)
         p.calledUno = false
         return true
     }

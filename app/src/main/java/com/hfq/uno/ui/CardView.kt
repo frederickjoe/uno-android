@@ -97,7 +97,6 @@ fun UnoCardFace(
                 null
             }
             val centerText = when (frontCard.type) {
-                UnoType.DISCARD_ALL -> "ALL" to 0.22f
                 UnoType.SKIP_EVERYONE -> "↻" to 0.52f
                 else -> null
             }?.let { (text, factor) -> rememberCardText(text, width, factor) }
@@ -217,9 +216,7 @@ private fun DrawScope.drawCenterSymbol(
         UnoType.SKIP_EVERYONE -> extraLayout?.let {
             drawOutlinedText(it, center, outline = size.width * 0.020f)
         }
-        UnoType.DISCARD_ALL -> extraLayout?.let {
-            drawOutlinedText(it, center, outline = size.width * 0.018f)
-        }
+        UnoType.DISCARD_ALL -> drawDiscardAllIcon(center, size.width * 0.140f)
 
         UnoType.WILD -> drawWildColorEllipse(center)
         UnoType.WILD_DRAW_FOUR -> drawDrawFourCenter(center)
@@ -251,6 +248,10 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
         // 官方颜色轮盘的角标是四张哭脸小牌叠在一起。
         drawRouletteCluster(topLeft, size.width * 0.058f)
         drawRouletteCluster(bottomRight, size.width * 0.058f)
+    } else if (card.type == UnoType.DISCARD_ALL) {
+        // 官方弃牌的角标是一小叠牌 + 从牌扇指向牌堆的箭头。
+        drawDiscardAllIcon(topLeft, size.width * 0.048f)
+        drawDiscardAllIcon(bottomRight, size.width * 0.048f)
     } else if (card.type == UnoType.REVERSE) {
         // 反转牌的角标也用中央同一套 S 形双箭头。
         val unit = size.width * 0.130f
@@ -605,6 +606,72 @@ private fun DrawScope.drawRouletteCluster(center: Offset, cardW: Float) {
         color = UnoColors.Green,
         rotation = -2f,
     )
+}
+
+/** 官方弃牌图标：上方一扇白色小牌，下方一叠牌，黑色弯箭头从牌扇指向牌堆。 */
+private fun DrawScope.drawDiscardAllIcon(center: Offset, cardW: Float) {
+    val cardH = cardW * 1.42f
+    val outline = (cardW * 0.10f).coerceAtLeast(1f)
+    val radius = CornerRadius(cardW * 0.16f)
+
+    fun whiteCard(cx: Float, cy: Float, angle: Float) {
+        rotate(angle, pivot = Offset(cx, cy)) {
+            val topLeft = Offset(cx - cardW / 2f, cy - cardH / 2f)
+            drawRoundRect(Color.White, topLeft, Size(cardW, cardH), radius)
+            drawRoundRect(
+                color = Color.Black,
+                topLeft = topLeft,
+                size = Size(cardW, cardH),
+                cornerRadius = radius,
+                style = Stroke(outline),
+            )
+        }
+    }
+
+    // 上方扇形展开的四张牌。
+    val fanY = center.y - cardH * 0.60f
+    repeat(4) { i ->
+        val dx = (i - 1.5f) * cardW * 0.42f
+        val dy = kotlin.math.abs(i - 1.5f) * cardH * 0.06f
+        whiteCard(center.x + dx, fanY + dy, -18f + i * 12f)
+    }
+    // 左下方一摞牌：从底往上叠，每张露出一点边。
+    val stackX = center.x - cardW * 0.52f
+    val stackY = center.y + cardH * 0.95f
+    repeat(4) { i ->
+        whiteCard(
+            stackX - i * cardW * 0.04f,
+            stackY - i * cardH * 0.13f,
+            -6f,
+        )
+    }
+
+    // 从牌扇右侧绕出去、再弯回牌堆顶部的箭头。
+    val start = Offset(center.x + cardW * 0.55f, center.y + cardH * 0.02f)
+    val control = Offset(center.x + cardW * 1.25f, center.y + cardH * 0.55f)
+    val end = Offset(center.x - cardW * 0.05f, center.y + cardH * 0.45f)
+    val curve = Path().apply {
+        moveTo(start.x, start.y)
+        quadraticBezierTo(control.x, control.y, end.x, end.y)
+    }
+    val arrowWidth = (cardW * 0.14f).coerceAtLeast(1f)
+    // 细白边只用来在深色牌面上提亮，不改变黑色箭头本身。
+    drawPath(curve, Color.White, style = Stroke(arrowWidth * 1.35f, cap = StrokeCap.Round))
+    drawPath(curve, Color.Black, style = Stroke(arrowWidth, cap = StrokeCap.Round))
+
+    val dir = unitVector(end.x - control.x, end.y - control.y)
+    val perp = Offset(-dir.y, dir.x)
+    val headLen = cardW * 0.50f
+    val headHalf = cardW * 0.30f
+    val base = end - dir * headLen
+    val head = Path().apply {
+        moveTo(end.x, end.y)
+        lineTo((base + perp * headHalf).x, (base + perp * headHalf).y)
+        lineTo((base - perp * headHalf).x, (base - perp * headHalf).y)
+        close()
+    }
+    drawPath(head, Color.White, style = Stroke(arrowWidth * 0.6f, join = StrokeJoin.Round))
+    drawPath(head, Color.Black)
 }
 
 /** 单张哭脸小牌：彩色圆角牌 + 黑描边 + 两只眼睛和下弯的嘴。 */
