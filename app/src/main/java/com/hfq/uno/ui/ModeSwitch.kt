@@ -19,13 +19,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hfq.uno.engine.Difficulty
 import com.hfq.uno.engine.GameMode
 
-/** 左右切换的游戏模式 tab：经典 / 毫不留情。 */
+/** 左右切换的分段 tab：选中项金色高亮，其余透明排在深色底槽里。 */
 @Composable
-fun ModeSwitch(
-    selected: GameMode,
-    onSelect: (GameMode) -> Unit,
+private fun SegmentedSwitch(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -37,19 +39,19 @@ fun ModeSwitch(
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        GameMode.entries.forEach { mode ->
-            val active = mode == selected
+        labels.forEachIndexed { index, label ->
+            val active = index == selectedIndex
             Box(
                 Modifier
                     .weight(1f)
                     .height(36.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (active) UnoColors.Gold else Color.Transparent)
-                    .clickable { onSelect(mode) },
+                    .clickable { onSelect(index) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = modeLabel(mode),
+                    text = label,
                     color = if (active) Color(0xFF241A00) else UnoColors.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
@@ -57,4 +59,36 @@ fun ModeSwitch(
             }
         }
     }
+}
+
+/** 游戏模式：经典 / 毫不留情。 */
+@Composable
+fun ModeSwitch(
+    selected: GameMode,
+    onSelect: (GameMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val entries = GameMode.entries
+    SegmentedSwitch(
+        labels = entries.map { modeLabel(it) },
+        selectedIndex = entries.indexOf(selected).coerceAtLeast(0),
+        onSelect = { onSelect(entries[it]) },
+        modifier = modifier,
+    )
+}
+
+/** 机器人难度：轻松 / 标准 / 高手。 */
+@Composable
+fun DifficultySwitch(
+    selected: Difficulty,
+    onSelect: (Difficulty) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val entries = Difficulty.entries
+    SegmentedSwitch(
+        labels = entries.map { difficultyLabel(it) },
+        selectedIndex = entries.indexOf(selected).coerceAtLeast(0),
+        onSelect = { onSelect(entries[it]) },
+        modifier = modifier,
+    )
 }

@@ -337,27 +337,13 @@ fun MultiplayerHomeScreen(vm: MultiplayerViewModel, onBack: () -> Unit) {
                         modifier = Modifier.padding(start = 2.dp),
                     )
                     SectionLabel(stringResource(R.string.mp_bot_difficulty))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Difficulty.entries.forEach { option ->
-                            val selected = option.name == difficultyName
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) UnoColors.Gold else UnoColors.PanelLight)
-                                    .clickable { difficultyName = option.name },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = difficultyLabel(option),
-                                    color = if (selected) Color(0xFF241A00) else UnoColors.TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                )
-                            }
-                        }
-                    }
+                    DifficultySwitch(selected = difficulty, onSelect = { difficultyName = it.name })
+                    Text(
+                        text = difficultyDesc(difficulty),
+                        color = UnoColors.TextSecondary,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(start = 2.dp),
+                    )
 
                     SectionLabel(stringResource(R.string.mp_turn_timer))
                     StepSetting(

@@ -189,37 +189,14 @@ fun LobbyScreen(
                 )
 
                 SectionLabel(stringResource(R.string.lobby_difficulty))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Difficulty.entries.forEach { option ->
-                        val selected = option.name == difficultyName
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) UnoColors.Gold.copy(alpha = 0.16f) else UnoColors.PanelLight)
-                                .border(
-                                    1.dp,
-                                    if (selected) UnoColors.Gold.copy(alpha = 0.7f) else Color(0x12FFFFFF),
-                                    RoundedCornerShape(10.dp),
-                                )
-                                .clickable { difficultyName = option.name }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = difficultyLabel(option),
-                                color = if (selected) UnoColors.Gold else UnoColors.TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = difficultyDesc(option),
-                                color = UnoColors.TextSecondary,
-                                fontSize = 9.sp,
-                                lineHeight = 12.sp,
-                            )
-                        }
-                    }
-                }
+                DifficultySwitch(selected = difficulty, onSelect = { difficultyName = it.name })
+                Text(
+                    text = difficultyDesc(difficulty),
+                    color = UnoColors.TextSecondary,
+                    fontSize = 9.sp,
+                    lineHeight = 12.sp,
+                    modifier = Modifier.padding(start = 2.dp),
+                )
 
                 Spacer(Modifier.height(2.dp))
                 GoldButton(stringResource(R.string.lobby_start)) {
