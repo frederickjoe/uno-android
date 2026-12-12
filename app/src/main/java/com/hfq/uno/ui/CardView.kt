@@ -54,7 +54,7 @@ import kotlin.math.sqrt
 internal val LocalNoMercy = staticCompositionLocalOf { false }
 
 /** No Mercy 牌面把原色压暗，保留色相。 */
-private fun darken(color: Color, factor: Float = 0.72f): Color =
+internal fun darken(color: Color, factor: Float = 0.72f): Color =
     Color(color.red * factor, color.green * factor, color.blue * factor, color.alpha)
 
 @Composable

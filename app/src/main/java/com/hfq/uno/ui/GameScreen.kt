@@ -696,6 +696,7 @@ fun GameScreen(
 
     wildIndex?.let { index ->
         ColorPickerDialog(
+            mercy = ui.noMercy,
             onPick = { color ->
                 wildIndex = null
                 onPlayCard(index, color)
@@ -2057,7 +2058,11 @@ private fun ActionLogPanel(
 }
 
 @Composable
-private fun ColorPickerDialog(onPick: (UnoColor) -> Unit, onDismiss: () -> Unit) {
+private fun ColorPickerDialog(
+    mercy: Boolean,
+    onPick: (UnoColor) -> Unit,
+    onDismiss: () -> Unit,
+) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -2077,12 +2082,25 @@ private fun ColorPickerDialog(onPick: (UnoColor) -> Unit, onDismiss: () -> Unit)
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 UnoColor.playableColors.forEach { color ->
+                    val base = unoColor(color)
                     Box(
                         Modifier
                             .size(56.dp)
                             .clip(CircleShape)
-                            .background(unoColor(color))
-                            .border(2.dp, Color(0xAAFFFFFF), CircleShape)
+                            .background(
+                                if (mercy) {
+                                    Brush.radialGradient(
+                                        listOf(darken(base, 0.86f), darken(base, 0.46f)),
+                                    )
+                                } else {
+                                    androidx.compose.ui.graphics.SolidColor(base)
+                                },
+                            )
+                            .border(
+                                2.dp,
+                                if (mercy) Color(0x66FFFFFF) else Color(0xAAFFFFFF),
+                                CircleShape,
+                            )
                             .clickable { onPick(color) },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -2091,6 +2109,13 @@ private fun ColorPickerDialog(onPick: (UnoColor) -> Unit, onDismiss: () -> Unit)
                             color = Color.White,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
+                            style = TextStyle(
+                                shadow = if (mercy) {
+                                    Shadow(Color(0xCC000000), Offset(0f, 1f), 3f)
+                                } else {
+                                    null
+                                },
+                            ),
                         )
                     }
                 }
