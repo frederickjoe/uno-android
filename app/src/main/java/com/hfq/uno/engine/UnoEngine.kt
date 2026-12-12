@@ -18,6 +18,8 @@ enum class PlayError {
     ROUND_OVER,
     ALREADY_DREW,
     NOT_DRAWN_CARD,
+    CHOICE_PENDING,
+    MUST_PLAY_DRAWN,
 }
 
 data class ActionResult(val ok: Boolean, val error: PlayError = PlayError.NONE) {
@@ -34,6 +36,8 @@ data class UnoConfig(
     val difficulty: Difficulty = Difficulty.NORMAL,
     /** 联机回合倒计时秒数；单机模式不使用。 */
     val turnSeconds: Int = 10,
+    /** 经典模式或 Show'em No Mercy。 */
+    val mode: GameMode = GameMode.CLASSIC,
 )
 
 class UnoPlayer(
@@ -46,6 +50,9 @@ class UnoPlayer(
     var calledUno: Boolean = false
     var roundWins: Int = 0
     var connected: Boolean = true
+
+    /** No Mercy：手牌达到 25 张被淘汰。 */
+    var out: Boolean = false
 
     val cardCount: Int get() = hand.size
     val needsUnoCall: Boolean get() = hand.size == 1 && !calledUno
@@ -86,6 +93,23 @@ sealed interface UnoEvent {
     data class DrawFourPlayed(val source: Int, val target: Int, val total: Int = 4) : UnoEvent
     data class ChallengeResult(val source: Int, val target: Int, val success: Boolean) : UnoEvent
     data class RoundWon(val seat: Int) : UnoEvent
+
+    /** No Mercy：任何抽牌牌（+2/+4/+6/+10/万能反转 +4）接进罚抽链。 */
+    data class PenaltyPlayed(
+        val source: Int,
+        val target: Int,
+        val total: Int,
+        val value: Int,
+    ) : UnoEvent
+
+    data class SkippedEveryone(val seat: Int) : UnoEvent
+    data class DiscardedAll(val seat: Int, val color: UnoColor, val count: Int) : UnoEvent
+    data class HandsPassed(val seat: Int) : UnoEvent
+    data class SwapPending(val seat: Int) : UnoEvent
+    data class HandsSwapped(val source: Int, val target: Int) : UnoEvent
+    data class RoulettePending(val seat: Int) : UnoEvent
+    data class RouletteResult(val seat: Int, val color: UnoColor, val count: Int) : UnoEvent
+    data class PlayerOut(val seat: Int) : UnoEvent
 
     fun toJson(): JSONObject = when (this) {
         is Played -> JSONObject()
@@ -130,6 +154,35 @@ sealed interface UnoEvent {
             .put("success", success)
 
         is RoundWon -> JSONObject().put("e", "roundWon").put("seat", seat)
+        is PenaltyPlayed -> JSONObject()
+            .put("e", "penaltyPlayed")
+            .put("source", source)
+            .put("target", target)
+            .put("total", total)
+            .put("value", value)
+
+        is SkippedEveryone -> JSONObject().put("e", "skippedEveryone").put("seat", seat)
+        is DiscardedAll -> JSONObject()
+            .put("e", "discardedAll")
+            .put("seat", seat)
+            .put("color", color.name)
+            .put("count", count)
+
+        is HandsPassed -> JSONObject().put("e", "handsPassed").put("seat", seat)
+        is SwapPending -> JSONObject().put("e", "swapPending").put("seat", seat)
+        is HandsSwapped -> JSONObject()
+            .put("e", "handsSwapped")
+            .put("source", source)
+            .put("target", target)
+
+        is RoulettePending -> JSONObject().put("e", "roulettePending").put("seat", seat)
+        is RouletteResult -> JSONObject()
+            .put("e", "rouletteResult")
+            .put("seat", seat)
+            .put("color", color.name)
+            .put("count", count)
+
+        is PlayerOut -> JSONObject().put("e", "playerOut").put("seat", seat)
     }
 
     companion object {
@@ -176,6 +229,31 @@ sealed interface UnoEvent {
             )
 
             "roundWon" -> UnoEvent.RoundWon(obj.optInt("seat"))
+            "penaltyPlayed" -> UnoEvent.PenaltyPlayed(
+                obj.optInt("source"),
+                obj.optInt("target"),
+                obj.optInt("total", 2),
+                obj.optInt("value", 2),
+            )
+
+            "skippedEveryone" -> UnoEvent.SkippedEveryone(obj.optInt("seat"))
+            "discardedAll" -> UnoEvent.DiscardedAll(
+                obj.optInt("seat"),
+                UnoColor.fromName(obj.optString("color")),
+                obj.optInt("count"),
+            )
+
+            "handsPassed" -> UnoEvent.HandsPassed(obj.optInt("seat"))
+            "swapPending" -> UnoEvent.SwapPending(obj.optInt("seat"))
+            "handsSwapped" -> UnoEvent.HandsSwapped(obj.optInt("source"), obj.optInt("target"))
+            "roulettePending" -> UnoEvent.RoulettePending(obj.optInt("seat"))
+            "rouletteResult" -> UnoEvent.RouletteResult(
+                obj.optInt("seat"),
+                UnoColor.fromName(obj.optString("color")),
+                obj.optInt("count"),
+            )
+
+            "playerOut" -> UnoEvent.PlayerOut(obj.optInt("seat"))
             else -> null
         }
     }
@@ -218,12 +296,25 @@ class UnoEngine(
         private set
     var afterDrawCardIndex: Int = -1
         private set
-    /** >0 表示当前处在罚抽链里，currentSeat 必须出 +2/+4 接，或者摸走全部罚抽。 */
+    /** >0 表示当前处在罚抽链里，currentSeat 必须出匹配的抽牌牌，或者摸走全部罚抽。 */
     var pendingDraw: Int = 0
+        private set
+    /** No Mercy 罚抽链里上一张抽牌牌的面值：只能接面值不小于它的抽牌牌。 */
+    var pendingDrawValue: Int = 0
+        private set
+    /** No Mercy 出 7 后等待出牌者选择换牌对象；-1 表示没有待处理换牌。 */
+    var pendingSwapSeat: Int = -1
+        private set
+    /** No Mercy 颜色轮盘：等待这个座位选择要翻出的颜色；-1 表示没有。 */
+    var rouletteSeat: Int = -1
+        private set
+    var rouletteSourceSeat: Int = -1
         private set
     /** 每次进入 +4 挑战自增；UI/计时器用它区分新旧挑战。 */
     var challengeId: Int = 0
         private set
+
+    val noMercy: Boolean get() = config.mode == GameMode.NO_MERCY
 
     private val rng = Random(seed)
 
@@ -248,8 +339,16 @@ class UnoEngine(
     fun nextSeat(from: Int, steps: Int = 1): Int {
         val n = players.size
         if (n == 0) return 0
+        // 只剩一个未淘汰玩家时，所有“下一位”都指向他自己。
+        if (players.count { !it.out } <= 1) return from
         var s = from
-        repeat(steps) { s = ((s + direction) % n + n) % n }
+        repeat(steps) {
+            var guard = 0
+            do {
+                s = ((s + direction) % n + n) % n
+                guard++
+            } while (players[s].out && guard <= n)
+        }
         return s
     }
 
@@ -261,15 +360,20 @@ class UnoEngine(
         afterDrawSeat = -1
         afterDrawCardIndex = -1
         pendingDraw = 0
+        pendingDrawValue = 0
+        pendingSwapSeat = -1
+        rouletteSeat = -1
+        rouletteSourceSeat = -1
         direction = 1
         phase = RoundPhase.PLAYING
         discardPile.clear()
         players.forEach {
             it.hand.clear()
             it.calledUno = false
+            it.out = false
         }
         drawPile.clear()
-        drawPile += buildUnoDeck()
+        drawPile += buildDeck(config.mode)
         drawPile.shuffle(rng)
         repeat(config.startingHand) {
             players.forEach { p -> drawOne(p) }
@@ -292,13 +396,23 @@ class UnoEngine(
     fun playableIndices(seat: Int): Set<Int> {
         val p = players.getOrNull(seat) ?: return emptySet()
         if (pendingDraw > 0) {
-            return p.hand.indices.filterTo(LinkedHashSet()) { isPenaltyCard(p.hand[it]) }
+            return p.hand.indices.filterTo(LinkedHashSet()) { i ->
+                if (noMercy) {
+                    isNoMercyPenaltyCard(p.hand[i], pendingDrawValue)
+                } else {
+                    isPenaltyCard(p.hand[i])
+                }
+            }
         }
         return playableIndices(p.hand, topCard, currentColor)
     }
 
     fun canPlay(seat: Int, card: UnoCard): Boolean =
-        if (pendingDraw > 0) isPenaltyCard(card) else isCardPlayable(card, topCard, currentColor)
+        if (pendingDraw > 0) {
+            if (noMercy) isNoMercyPenaltyCard(card, pendingDrawValue) else isPenaltyCard(card)
+        } else {
+            isCardPlayable(card, topCard, currentColor)
+        }
 
     fun mustCallUnoBeforePlaying(seat: Int): Boolean {
         val p = players.getOrNull(seat) ?: return false
@@ -308,8 +422,10 @@ class UnoEngine(
     fun playCard(seat: Int, cardIndex: Int, chosenColor: UnoColor? = null): ActionResult {
         if (phase != RoundPhase.PLAYING) return ActionResult.fail(PlayError.ROUND_OVER)
         if (challenge != null) return ActionResult.fail(PlayError.CHALLENGE_PENDING)
+        if (pendingSwapSeat >= 0 || rouletteSeat >= 0) return ActionResult.fail(PlayError.CHOICE_PENDING)
         if (seat != currentSeat) return ActionResult.fail(PlayError.NOT_YOUR_TURN)
         val p = players[seat]
+        if (p.out) return ActionResult.fail(PlayError.NOT_YOUR_TURN)
         if (cardIndex !in p.hand.indices) return ActionResult.fail(PlayError.INVALID_CARD)
         if (afterDrawSeat == seat && cardIndex != afterDrawCardIndex) {
             return ActionResult.fail(PlayError.NOT_DRAWN_CARD)
@@ -336,8 +452,30 @@ class UnoEngine(
         }
 
         when (card.type) {
-            UnoType.NUMBER -> advanceAfter(seat)
+            UnoType.NUMBER -> {
+                if (noMercy && p.hand.isNotEmpty()) {
+                    when (card.number) {
+                        // 0：所有未淘汰玩家把整手牌传给下家。
+                        0 -> {
+                            passHands()
+                            events += UnoEvent.HandsPassed(seat)
+                            if (phase == RoundPhase.PLAYING) advanceAfter(seat)
+                        }
+                        // 7：出牌者选择一名玩家交换手牌。
+                        7 -> {
+                            pendingSwapSeat = seat
+                            currentSeat = seat
+                            events += UnoEvent.SwapPending(seat)
+                        }
+                        else -> advanceAfter(seat)
+                    }
+                } else {
+                    advanceAfter(seat)
+                }
+            }
+
             UnoType.WILD -> advanceAfter(seat)
+
             UnoType.SKIP -> {
                 val skipped = nextSeat(seat)
                 events += UnoEvent.Skipped(skipped)
@@ -347,61 +485,171 @@ class UnoEngine(
             UnoType.REVERSE -> {
                 direction = -direction
                 events += UnoEvent.Reversed
-                // 两人局的反转按“禁止”处理：对手被跳过，自己继续出牌。
-                advanceAfter(seat, steps = if (players.size == 2) 2 else 1)
+                // 只剩两名未淘汰玩家时，反转按“禁止”处理：对手被跳过，自己继续出牌。
+                val twoActive = players.count { !it.out } == 2
+                advanceAfter(seat, steps = if (twoActive) 2 else 1)
             }
 
             UnoType.DRAW_TWO -> {
-                // 叠牌：先不结算，把罚抽累计后交给下家决定接不接。
-                val target = nextSeat(seat)
-                pendingDraw += 2
-                events += UnoEvent.PenaltyStacked(seat, target, pendingDraw)
-                currentSeat = target
+                if (noMercy) {
+                    raiseNoMercyPenalty(seat, card)
+                } else {
+                    // 叠牌：先不结算，把罚抽累计后交给下家决定接不接。
+                    val target = nextSeat(seat)
+                    pendingDraw += 2
+                    events += UnoEvent.PenaltyStacked(seat, target, pendingDraw)
+                    currentSeat = target
+                    afterDrawSeat = -1
+                    afterDrawCardIndex = -1
+                }
+            }
+
+            UnoType.DRAW_FOUR,
+            UnoType.WILD_DRAW_SIX,
+            UnoType.WILD_DRAW_TEN,
+            -> raiseNoMercyPenalty(seat, card)
+
+            UnoType.WILD_REVERSE_DRAW_FOUR -> {
+                direction = -direction
+                events += UnoEvent.Reversed
+                // 反转后新方向的下家接 +4；两人局时这个“下家”就是自己，
+                // 仍可以用叠牌把罚抽再推回去。
+                val twoActive = players.count { !it.out } == 2
+                if (twoActive) {
+                    pendingDraw += card.type.drawValue
+                    pendingDrawValue = card.type.drawValue
+                    currentSeat = seat
+                    afterDrawSeat = -1
+                    afterDrawCardIndex = -1
+                    events += UnoEvent.PenaltyPlayed(seat, seat, pendingDraw, card.type.drawValue)
+                } else {
+                    raiseNoMercyPenalty(seat, card)
+                }
+            }
+
+            UnoType.WILD_DRAW_FOUR -> {
+                if (noMercy) {
+                    raiseNoMercyPenalty(seat, card)
+                } else {
+                    // 经典 +4 结束罚抽链：下家只能接受（抽走累计罚抽）或挑战。
+                    val target = nextSeat(seat)
+                    val total = pendingDraw + 4
+                    pendingDraw = 0
+                    pendingDrawValue = 0
+                    challenge = ChallengeState(
+                        sourceSeat = seat,
+                        targetSeat = target,
+                        previousColor = previousColor,
+                        chosenColor = currentColor,
+                        sourceHadMatchingColor = p.hand.any { it.color == previousColor },
+                        penalty = total,
+                        createdAtMs = System.currentTimeMillis(),
+                    )
+                    challengeId++
+                    currentSeat = target
+                    events += UnoEvent.DrawFourPlayed(seat, target, total)
+                }
+            }
+
+            UnoType.SKIP_EVERYONE -> {
+                events += UnoEvent.SkippedEveryone(seat)
+                currentSeat = seat
                 afterDrawSeat = -1
                 afterDrawCardIndex = -1
             }
 
-            UnoType.WILD_DRAW_FOUR -> {
-                // +4 结束罚抽链：下家只能接受（抽走累计罚抽）或挑战。
-                val target = nextSeat(seat)
-                val total = pendingDraw + 4
-                pendingDraw = 0
-                challenge = ChallengeState(
-                    sourceSeat = seat,
-                    targetSeat = target,
-                    previousColor = previousColor,
-                    chosenColor = currentColor,
-                    sourceHadMatchingColor = p.hand.any { it.color == previousColor },
-                    penalty = total,
-                    createdAtMs = System.currentTimeMillis(),
-                )
-                challengeId++
-                currentSeat = target
-                events += UnoEvent.DrawFourPlayed(seat, target, total)
+            UnoType.DISCARD_ALL -> {
+                if (p.hand.isNotEmpty()) discardAllOfColor(seat, card.color)
+                advanceAfter(seat)
+            }
+
+            UnoType.WILD_COLOR_ROULETTE -> {
+                if (p.hand.isNotEmpty()) {
+                    val target = nextSeat(seat)
+                    rouletteSourceSeat = seat
+                    rouletteSeat = target
+                    currentSeat = target
+                    afterDrawSeat = -1
+                    afterDrawCardIndex = -1
+                    events += UnoEvent.RoulettePending(target)
+                } else {
+                    advanceAfter(seat)
+                }
             }
         }
 
-        // 普通牌打空手牌即胜；+4 的最后一张必须等挑战结算后再判。
-        if (card.type != UnoType.WILD_DRAW_FOUR && p.hand.isEmpty()) {
+        // 打空手牌即胜；经典 +4 的最后一张要等挑战结算后再判。
+        val waitForChallenge = !noMercy && card.type == UnoType.WILD_DRAW_FOUR
+        if (phase == RoundPhase.PLAYING && p.hand.isEmpty() && !waitForChallenge) {
             declareRoundWin(seat)
         }
         return ActionResult.OK
     }
 
+    private fun raiseNoMercyPenalty(seat: Int, card: UnoCard) {
+        val target = nextSeat(seat)
+        pendingDraw += card.type.drawValue
+        pendingDrawValue = card.type.drawValue
+        currentSeat = target
+        afterDrawSeat = -1
+        afterDrawCardIndex = -1
+        events += UnoEvent.PenaltyPlayed(seat, target, pendingDraw, card.type.drawValue)
+    }
+
+    private fun discardAllOfColor(seat: Int, color: UnoColor) {
+        val p = players.getOrNull(seat) ?: return
+        val sizeBefore = p.hand.size
+        val matching = p.hand.filter { !it.isWild && it.color == color }
+        if (matching.isEmpty()) return
+        p.hand.removeAll(matching)
+        // 同色牌压在弃同色牌下面，顶牌仍然是刚打出的 DISCARD_ALL。
+        val top = discardPile.removeAt(discardPile.lastIndex)
+        discardPile += matching
+        discardPile += top
+        p.calledUno = false
+        // 出牌时手牌还是 1 张的话，上面已经发过 UnoRisk，别重复。
+        if (sizeBefore > 1 && p.hand.size == 1) events += UnoEvent.UnoRisk(seat)
+        events += UnoEvent.DiscardedAll(seat, color, matching.size)
+    }
+
+    /** 0 的效果：所有未淘汰玩家把整手牌传给当前方向的下一位。 */
+    private fun passHands() {
+        val active = players.filter { !it.out }
+        if (active.size < 2) return
+        val hands = active.map { it.hand.toMutableList() }
+        active.forEach { it.calledUno = false }
+        active.forEachIndexed { index, player ->
+            val offset = if (direction > 0) 1 else active.size - 1
+            val next = active[(index + offset) % active.size]
+            next.hand.clear()
+            next.hand += hands[index]
+        }
+        // 换牌后可能有人直接超过 25 张。
+        active.forEach { checkMercy(it.seat) }
+        active.filter { it.hand.size == 1 && !it.out }.forEach {
+            if (!it.calledUno) events += UnoEvent.UnoRisk(it.seat)
+        }
+    }
+
     fun drawCard(seat: Int): ActionResult {
         if (phase != RoundPhase.PLAYING) return ActionResult.fail(PlayError.ROUND_OVER)
         if (challenge != null) return ActionResult.fail(PlayError.CHALLENGE_PENDING)
+        if (pendingSwapSeat >= 0 || rouletteSeat >= 0) return ActionResult.fail(PlayError.CHOICE_PENDING)
         if (seat != currentSeat) return ActionResult.fail(PlayError.NOT_YOUR_TURN)
+        if (players.getOrNull(seat)?.out == true) return ActionResult.fail(PlayError.NOT_YOUR_TURN)
         if (afterDrawSeat == seat) return ActionResult.fail(PlayError.ALREADY_DREW)
         if (pendingDraw > 0) {
             // 接不住罚抽：摸走整条链的罚抽并被跳过。
             val penalty = pendingDraw
             pendingDraw = 0
-            drawCards(seat, penalty, penalty = true)
+            pendingDrawValue = 0
+            val eliminated = drawCards(seat, penalty, penalty = true)
             events += UnoEvent.Drew(seat, penalty, penalty = true)
+            if (eliminated && phase == RoundPhase.ROUND_OVER) return ActionResult.OK
             advanceAfter(seat)
             return ActionResult.OK
         }
+        if (noMercy) return drawUntilPlayable(seat)
         val p = players[seat]
         val card = drawOne(p) ?: return ActionResult.fail(PlayError.INVALID_CARD)
         events += UnoEvent.Drew(seat, 1)
@@ -414,16 +662,99 @@ class UnoEngine(
         return ActionResult.OK
     }
 
-    /** 抽牌后选择不出刚抽到的那张。 */
+    /** No Mercy：一直摸到能出的牌为止，并且必须打出这张牌。 */
+    private fun drawUntilPlayable(seat: Int): ActionResult {
+        val p = players[seat]
+        var drawn = 0
+        var playable: UnoCard? = null
+        while (drawn < 500) {
+            val card = drawOne(p) ?: break
+            drawn++
+            if (checkMercy(seat)) {
+                events += UnoEvent.Drew(seat, drawn)
+                if (phase != RoundPhase.ROUND_OVER) advanceAfter(seat)
+                return ActionResult.OK
+            }
+            if (isCardPlayable(card, topCard, currentColor)) {
+                playable = card
+                break
+            }
+        }
+        if (drawn > 0) events += UnoEvent.Drew(seat, drawn)
+        if (playable != null) {
+            afterDrawSeat = seat
+            afterDrawCardIndex = p.hand.lastIndex
+        } else {
+            advanceAfter(seat)
+        }
+        return ActionResult.OK
+    }
+
+    /** 抽牌后选择不出刚抽到的那张。No Mercy 摸到能出的牌后必须打出。 */
     fun passAfterDraw(seat: Int): ActionResult {
         if (phase != RoundPhase.PLAYING) return ActionResult.fail(PlayError.ROUND_OVER)
         if (challenge != null) return ActionResult.fail(PlayError.CHALLENGE_PENDING)
         if (seat != currentSeat || afterDrawSeat != seat) return ActionResult.fail(PlayError.NOT_YOUR_TURN)
+        if (noMercy) return ActionResult.fail(PlayError.MUST_PLAY_DRAWN)
         afterDrawSeat = -1
         afterDrawCardIndex = -1
         advanceAfter(seat)
         return ActionResult.OK
     }
+
+    /**
+     * No Mercy 出 7 后选择换牌对象：和目标的整手牌交换，然后轮到下一位。
+     * 选择自己不算合法目标。
+     */
+    fun chooseSwapTarget(seat: Int, targetSeat: Int): ActionResult {
+        if (phase != RoundPhase.PLAYING) return ActionResult.fail(PlayError.ROUND_OVER)
+        if (pendingSwapSeat != seat) return ActionResult.fail(PlayError.CHOICE_PENDING)
+        val source = players.getOrNull(seat) ?: return ActionResult.fail(PlayError.INVALID_CARD)
+        val target = players.getOrNull(targetSeat) ?: return ActionResult.fail(PlayError.INVALID_CARD)
+        if (targetSeat == seat || target.out) return ActionResult.fail(PlayError.INVALID_CARD)
+        val sourceHand = source.hand.toMutableList()
+        source.hand.clear()
+        source.hand += target.hand
+        target.hand.clear()
+        target.hand += sourceHand
+        source.calledUno = false
+        target.calledUno = false
+        pendingSwapSeat = -1
+        events += UnoEvent.HandsSwapped(seat, targetSeat)
+        advanceAfter(seat)
+        return ActionResult.OK
+    }
+
+    /** No Mercy 颜色轮盘：目标选色，然后从牌堆翻牌直到翻到该颜色。 */
+    fun chooseRouletteColor(seat: Int, color: UnoColor): ActionResult {
+        if (phase != RoundPhase.PLAYING) return ActionResult.fail(PlayError.ROUND_OVER)
+        if (rouletteSeat != seat) return ActionResult.fail(PlayError.CHOICE_PENDING)
+        if (color.isWild) return ActionResult.fail(PlayError.NEED_COLOR)
+        val p = players.getOrNull(seat) ?: return ActionResult.fail(PlayError.INVALID_CARD)
+        val revealed = ArrayList<UnoCard>()
+        var guard = 0
+        while (guard++ < 500) {
+            val card = drawOneCard() ?: break
+            revealed += card
+            // 万能牌不算翻到目标颜色。
+            if (!card.isWild && card.color == color) break
+        }
+        p.hand += revealed
+        if (p.hand.size != 1) p.calledUno = false
+        rouletteSeat = -1
+        rouletteSourceSeat = -1
+        events += UnoEvent.RouletteResult(seat, color, revealed.size)
+        val eliminated = checkMercy(seat)
+        if (eliminated && phase == RoundPhase.ROUND_OVER) return ActionResult.OK
+        advanceAfter(seat)
+        return ActionResult.OK
+    }
+
+    /** 当前是否有人在等待做出 7 换牌 / 颜色轮盘选择。 */
+    fun choicePendingFor(seat: Int): Boolean = pendingSwapSeat == seat || rouletteSeat == seat
+
+    /** 当前是否有人在等待选择换牌对象。 */
+    fun swapTargetFor(seat: Int): Boolean = pendingSwapSeat == seat
 
     /** 自己剩一张牌时喊 UNO。 */
     fun declareUno(seat: Int): ActionResult {
@@ -574,6 +905,7 @@ class UnoEngine(
         if (phase != RoundPhase.PLAYING) return false
         if (targetSeat !in players.indices) return false
         pendingDraw = total.coerceAtLeast(2)
+        pendingDrawValue = if (noMercy) 2 else 0
         currentSeat = targetSeat
         afterDrawSeat = -1
         afterDrawCardIndex = -1
@@ -587,6 +919,54 @@ class UnoEngine(
         p.hand += UnoCard(UnoColor.WILD, UnoType.WILD)
         p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_FOUR)
         p.calledUno = false
+        return true
+    }
+
+    /** 仅 debug：把 No Mercy 的新牌各发一张，检查牌面与符号。 */
+    fun debugGiveNoMercyCards(seat: Int): Boolean {
+        val p = players.getOrNull(seat) ?: return false
+        if (!noMercy || phase != RoundPhase.PLAYING) return false
+        p.hand.clear()
+        val colors = UnoColor.playableColors
+        colors.forEachIndexed { i, color ->
+            p.hand += UnoCard(color, UnoType.DRAW_FOUR)
+            if (i == 0) {
+                p.hand += UnoCard(color, UnoType.SKIP_EVERYONE)
+                p.hand += UnoCard(color, UnoType.DISCARD_ALL)
+            }
+        }
+        p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_REVERSE_DRAW_FOUR)
+        p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_SIX)
+        p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_TEN)
+        p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_COLOR_ROULETTE)
+        p.calledUno = false
+        return true
+    }
+
+    /** 仅 debug：直接进入 7 换牌选择。 */
+    fun debugForceSwap(seat: Int = 0): Boolean {
+        if (!noMercy || phase != RoundPhase.PLAYING) return false
+        if (players.getOrNull(seat) == null) return false
+        pendingSwapSeat = seat
+        rouletteSeat = -1
+        rouletteSourceSeat = -1
+        currentSeat = seat
+        afterDrawSeat = -1
+        afterDrawCardIndex = -1
+        return true
+    }
+
+    /** 仅 debug：直接进入颜色轮盘选择。 */
+    fun debugForceRoulette(seat: Int = 0): Boolean {
+        if (!noMercy || phase != RoundPhase.PLAYING) return false
+        if (players.getOrNull(seat) == null) return false
+        val source = players.firstOrNull { it.seat != seat }?.seat ?: seat
+        rouletteSeat = seat
+        rouletteSourceSeat = source
+        pendingSwapSeat = -1
+        currentSeat = seat
+        afterDrawSeat = -1
+        afterDrawCardIndex = -1
         return true
     }
 
@@ -608,16 +988,43 @@ class UnoEngine(
         winnerSeat = seat
         challenge = null
         pendingDraw = 0
+        pendingDrawValue = 0
+        pendingSwapSeat = -1
+        rouletteSeat = -1
+        rouletteSourceSeat = -1
         afterDrawSeat = -1
         afterDrawCardIndex = -1
         players.getOrNull(seat)?.roundWins = (players.getOrNull(seat)?.roundWins ?: 0) + 1
         events += UnoEvent.RoundWon(seat)
     }
 
-    private fun drawCards(seat: Int, count: Int, penalty: Boolean) {
-        val p = players.getOrNull(seat) ?: return
+    /** 返回 true 表示这个玩家被 Mercy 规则淘汰。 */
+    private fun drawCards(seat: Int, count: Int, penalty: Boolean): Boolean {
+        val p = players.getOrNull(seat) ?: return false
         repeat(count) { drawOne(p) }
         if (p.hand.size != 1) p.calledUno = false
+        return checkMercy(seat)
+    }
+
+    /**
+     * No Mercy：手牌达到 25 张立即淘汰，剩下的牌移出本局。
+     * 只剩一名玩家时直接获胜。
+     */
+    private fun checkMercy(seat: Int): Boolean {
+        if (!noMercy) return false
+        val p = players.getOrNull(seat) ?: return false
+        if (p.out || p.hand.size < 25) return false
+        p.out = true
+        p.hand.clear()
+        p.calledUno = false
+        events += UnoEvent.PlayerOut(seat)
+        val active = players.filter { !it.out }
+        if (active.size <= 1) {
+            declareRoundWin(active.firstOrNull()?.seat ?: seat)
+            return true
+        }
+        if (currentSeat == seat) currentSeat = nextSeat(seat)
+        return true
     }
 
     private fun drawOne(p: UnoPlayer): UnoCard? {
@@ -666,6 +1073,7 @@ class UnoEngine(
                 .put("calledUno", p.calledUno)
                 .put("roundWins", p.roundWins)
                 .put("connected", p.connected)
+                .put("out", p.out)
                 // 房主可以用 catchableSeats 把「头像变红可抢喊」推迟 100ms；
                 // 不传时保持旧行为，方便单元测试和离线调试。
                 // 仍然要求 needsUnoCall：已喊过 / 已罚抽 / 手牌数变化后立刻失效。
@@ -702,6 +1110,10 @@ class UnoEngine(
             .put("afterDrawSeat", afterDrawSeat)
             .put("afterDrawCardIndex", afterDrawCardIndex)
             .put("pendingDraw", pendingDraw)
+            .put("pendingDrawValue", pendingDrawValue)
+            .put("pendingSwapSeat", pendingSwapSeat)
+            .put("rouletteSeat", rouletteSeat)
+            .put("rouletteSourceSeat", rouletteSourceSeat)
             .put("top", topCard?.toJson() ?: JSONObject())
             .put("drawCount", drawCount)
             .put("discardCount", discardCount)
@@ -713,7 +1125,8 @@ class UnoEngine(
                 .put("playerCount", players.size)
                 .put("startingHand", config.startingHand)
                 .put("difficulty", config.difficulty.name)
-                .put("turnSeconds", config.turnSeconds))
+                .put("turnSeconds", config.turnSeconds)
+                .put("mode", config.mode.name))
             .put("challenge", challengeJson ?: JSONObject.NULL)
             .put("challengeId", challengeId)
     }

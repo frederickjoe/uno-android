@@ -38,6 +38,13 @@
     <string name="card_draw_two">Draw 2</string>
     <string name="card_wild">Wild</string>
     <string name="card_wild_draw_four">Draw 4</string>
+    <string name="card_draw_four">Colored Draw 4</string>
+    <string name="card_skip_everyone">Skip Everyone</string>
+    <string name="card_discard_all">Discard All</string>
+    <string name="card_wild_reverse_draw_four">Wild Reverse Draw 4</string>
+    <string name="card_wild_draw_six">Wild Draw 6</string>
+    <string name="card_wild_draw_ten">Wild Draw 10</string>
+    <string name="card_wild_color_roulette">Color Roulette</string>
 
     <string name="difficulty_easy_label">Relaxed</string>
     <string name="difficulty_easy_desc">Bots play casually and often forget to call UNO.</string>
@@ -55,6 +62,11 @@
     <string name="lobby_bots">Bots</string>
     <string name="lobby_bots_value">%1$d bots</string>
     <string name="lobby_difficulty">Bot difficulty</string>
+    <string name="lobby_mode">Game mode</string>
+    <string name="mode_classic">Classic</string>
+    <string name="mode_no_mercy">No Mercy</string>
+    <string name="mode_classic_desc">The familiar 108-card deck.</string>
+    <string name="mode_no_mercy_desc">168 cards, +6/+10, stacking and the 25-card mercy rule.</string>
     <string name="lobby_start">Start game</string>
     <string name="lobby_multiplayer">WiFi Direct multiplayer</string>
     <string name="lobby_settings">Settings</string>
@@ -80,6 +92,7 @@
     <string name="game_draw">Draw card</string>
     <string name="game_draw_penalty">Draw %1$d</string>
     <string name="game_penalty_mine">Penalty %1$d cards: play +2/+4 or draw %1$d</string>
+    <string name="game_penalty_mine_mercy">Penalty %1$d cards: stack a +%2$d or higher, or draw %1$d</string>
     <string name="game_penalty_waiting">Waiting for %1$s to answer %2$d penalty cards</string>
     <string name="game_pass">Pass</string>
     <string name="game_uno">UNO!</string>
@@ -108,6 +121,14 @@
     <string name="game_leave_confirm">Leave this game?</string>
     <string name="game_playable_hint">Playable cards are glowing.</string>
     <string name="game_waiting_challenge">+4 challenge pending</string>
+    <string name="game_swap_title">Swap hands with…</string>
+    <string name="game_roulette_title">Pick the color %1$s must draw until they get</string>
+    <string name="game_roulette_self">Pick a color — you draw until it shows up</string>
+    <string name="game_roulette_waiting">Waiting for %1$s to pick a color…</string>
+    <string name="game_swap_waiting">Waiting for %1$s to choose who to swap hands with…</string>
+    <string name="game_eliminated">Out</string>
+    <string name="game_mercy_rule">Reach 25 cards and you are out.</string>
+    <string name="game_no_mercy_badge">NO MERCY</string>
 
     <string name="log_played">%1$s played %2$s</string>
     <string name="log_played_color">%1$s played %2$s and chose %3$s</string>
@@ -121,6 +142,15 @@
     <string name="log_wild_color">%1$s chose %2$s</string>
     <string name="log_draw_four">%1$s played +4 on %2$s (total +%3$d)</string>
     <string name="log_penalty_stack">%1$s stacked +2 on %2$s (total +%3$d)</string>
+    <string name="log_mercy_penalty">%1$s played +%2$d on %3$s (total +%4$d)</string>
+    <string name="log_skip_everyone">%1$s skipped everyone and plays again!</string>
+    <string name="log_discard_all">%1$s discarded %2$d %3$s cards</string>
+    <string name="log_hands_passed">%1$s played 0 — all hands passed on</string>
+    <string name="log_swap_pending">%1$s played 7 and must swap hands</string>
+    <string name="log_hands_swapped">%1$s swapped hands with %2$s</string>
+    <string name="log_roulette_pending">%1$s must pick a color for the roulette</string>
+    <string name="log_roulette_result">%1$s drew %2$d cards until %3$s appeared</string>
+    <string name="log_player_out">%1$s reached 25 cards and is out!</string>
     <string name="log_challenge_success">%1$s challenged successfully. %2$s draws 4!</string>
     <string name="log_challenge_failed">%1$s challenged and lost. %1$s draws 6!</string>
     <string name="log_round_won">%1$s wins the round!</string>
@@ -133,6 +163,8 @@
     <string name="error_round_over">The round is over.</string>
     <string name="error_already_drew">You already drew this turn.</string>
     <string name="error_not_drawn_card">After drawing, play the drawn card or pass.</string>
+    <string name="error_choice_pending">Finish the pending choice first.</string>
+    <string name="error_must_play_drawn">You must play the card you drew.</string>
     <string name="error_cannot_draw">Cannot draw right now.</string>
 
     <string name="mp_title">WiFi Direct Multiplayer</string>
@@ -147,6 +179,7 @@
     <string name="mp_seats_left">%1$d seats left for friends</string>
     <string name="mp_bot_difficulty">Bot difficulty</string>
     <string name="mp_turn_timer">Turn timer</string>
+    <string name="mp_mode">Game mode</string>
     <string name="mp_turn_seconds_value">%1$d s</string>
     <string name="mp_turn_timer_hint">When time runs out, the player auto-plays a card, or draws if none is playable.</string>
     <string name="mp_create_wait">Create room &amp; wait</string>

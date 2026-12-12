@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,6 +21,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
@@ -47,6 +49,13 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** 当前是不是 Show'em No Mercy：牌面用更深的颜色、黑边和四角暗角。 */
+internal val LocalNoMercy = staticCompositionLocalOf { false }
+
+/** No Mercy 牌面把原色压暗，保留色相。 */
+private fun darken(color: Color, factor: Float = 0.72f): Color =
+    Color(color.red * factor, color.green * factor, color.blue * factor, color.alpha)
+
 @Composable
 fun UnoCardFace(
     card: UnoCard?,
@@ -60,6 +69,7 @@ fun UnoCardFace(
 ) {
     val shape = RoundedCornerShape((width.value * 0.115f).dp)
     val frontCard = card.takeIf { faceUp }
+    val mercy = LocalNoMercy.current
     // 牌背的白边直接画在 BackArtwork 里，宽度和正面彩面四周的白边一致。
     val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Box(
@@ -74,16 +84,34 @@ fun UnoCardFace(
         if (frontCard == null) {
             CardBack(width)
         } else {
-            val cornerLayout = rememberCardText(cardCornerText(frontCard), width, 0.17f)
+            val cornerText = cardCornerText(frontCard)
+            val cornerLayout = rememberCardText(
+                cornerText,
+                width,
+                if (cornerText.length >= 3) 0.115f else 0.17f,
+            )
             val numberLayout = if (frontCard.type == UnoType.NUMBER) {
                 rememberCardText(frontCard.number.toString(), width, 0.48f)
             } else {
                 null
             }
+            val centerText = when (frontCard.type) {
+                UnoType.DRAW_FOUR -> "+4" to 0.40f
+                UnoType.WILD_DRAW_SIX -> "+6" to 0.40f
+                UnoType.WILD_DRAW_TEN -> "+10" to 0.32f
+                UnoType.DISCARD_ALL -> "ALL" to 0.22f
+                UnoType.WILD_COLOR_ROULETTE -> "?" to 0.42f
+                UnoType.WILD_REVERSE_DRAW_FOUR -> "+4" to 0.22f
+                else -> null
+            }?.let { (text, factor) -> rememberCardText(text, width, factor) }
             Canvas(Modifier.fillMaxSize()) {
-                drawColoredFace(if (frontCard.isWild) UnoColors.Wild else unoColor(frontCard.color))
-                if (frontCard.isWild) drawWildWhiteOval() else drawSwoosh()
-                drawCenterSymbol(frontCard, numberLayout)
+                drawColoredFace(
+                    color = if (frontCard.isWild) UnoColors.Wild else unoColor(frontCard.color),
+                    mercy = mercy,
+                )
+                if (frontCard.isWild) drawWildWhiteOval(mercy) else drawSwoosh(mercy)
+                if (mercy) drawCornerVignette()
+                drawCenterSymbol(frontCard, numberLayout, centerText)
                 drawCornerIndices(frontCard, cornerLayout)
             }
             if (dimmed) {
@@ -94,18 +122,35 @@ fun UnoCardFace(
 }
 
 /** 官方牌面：白卡底 + 内嵌彩面 + 一道斜向白色椭圆描边（swoosh）。 */
-private fun DrawScope.drawColoredFace(color: Color) {
+private fun DrawScope.drawColoredFace(color: Color, mercy: Boolean = false) {
     val margin = size.width * 0.055f
     val radius = CornerRadius(size.width * 0.075f)
     val faceSize = Size(size.width - margin * 2f, size.height - margin * 2f)
-    drawRoundRect(color, Offset(margin, margin), faceSize, radius)
+    // No Mercy：外框改成黑色、彩面整体压暗。
+    drawRect(if (mercy) Color(0xFF09090C) else Color.White)
+    drawRoundRect(if (mercy) darken(color) else color, Offset(margin, margin), faceSize, radius)
     // 彩面与白边交界处压一道极淡的暗边，接近印刷卡的层次。
     drawRoundRect(
-        color = Color(0x14000000),
+        color = if (mercy) Color(0x44000000) else Color(0x14000000),
         topLeft = Offset(margin, margin),
         size = faceSize,
         cornerRadius = radius,
         style = Stroke(size.width * 0.006f),
+    )
+}
+
+/** No Mercy 的四角暗角：中心透明，越靠角越黑。 */
+private fun DrawScope.drawCornerVignette() {
+    val radius = size.width * 1.05f
+    drawRect(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.42f to Color.Transparent,
+                1f to Color(0x99000000),
+            ),
+            center = Offset(size.width / 2f, size.height / 2f),
+            radius = radius,
+        ),
     )
 }
 
@@ -125,14 +170,14 @@ private fun DrawScope.facePath(): Path {
     }
 }
 
-private fun DrawScope.drawSwoosh() {
+private fun DrawScope.drawSwoosh(mercy: Boolean = false) {
     // 白色椭圆只在彩面内部画，切线落在彩面边缘/内部，不会横穿白边。
     clipPath(facePath()) {
         rotate(-56f) {
             val ovalW = size.width * 1.22f
             val ovalH = size.height * 0.50f
             drawOval(
-                color = Color.White,
+                color = if (mercy) Color(0xFF08080A) else Color.White,
                 topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
                 size = Size(ovalW, ovalH),
                 style = Stroke(width = size.width * 0.050f),
@@ -141,8 +186,8 @@ private fun DrawScope.drawSwoosh() {
     }
 }
 
-/** 万能牌和数字牌共用同一个斜椭圆，只是这里用白色填充。 */
-private fun DrawScope.drawWildWhiteOval() {
+/** 万能牌和数字牌共用同一个斜椭圆；No Mercy 的万能牌中间仍是白色。 */
+private fun DrawScope.drawWildWhiteOval(mercy: Boolean = false) {
     clipPath(facePath()) {
         rotate(-56f) {
             val ovalW = size.width * 1.22f
@@ -156,7 +201,11 @@ private fun DrawScope.drawWildWhiteOval() {
     }
 }
 
-private fun DrawScope.drawCenterSymbol(card: UnoCard, numberLayout: TextLayoutResult?) {
+private fun DrawScope.drawCenterSymbol(
+    card: UnoCard,
+    numberLayout: TextLayoutResult?,
+    extraLayout: TextLayoutResult? = null,
+) {
     val center = Offset(size.width / 2f, size.height / 2f)
     when (card.type) {
         UnoType.NUMBER -> numberLayout?.let {
@@ -166,8 +215,32 @@ private fun DrawScope.drawCenterSymbol(card: UnoCard, numberLayout: TextLayoutRe
         UnoType.SKIP -> drawSkipIcon(center, size.width * 0.195f)
         UnoType.REVERSE -> drawReverseIcon(center, size.width * 0.230f)
         UnoType.DRAW_TWO -> drawDrawTwoIcon(center)
+        UnoType.DRAW_FOUR -> drawDrawFourCenter(center)
+        // 用户要求“跳过所有人”直接用反转牌的 S 形圆形箭头。
+        UnoType.SKIP_EVERYONE -> drawReverseIcon(center, size.width * 0.230f)
+        UnoType.DISCARD_ALL -> extraLayout?.let {
+            drawOutlinedText(it, center, outline = size.width * 0.018f)
+        }
+
         UnoType.WILD -> drawWildColorEllipse(center)
         UnoType.WILD_DRAW_FOUR -> drawDrawFourCenter(center)
+        UnoType.WILD_REVERSE_DRAW_FOUR -> {
+            drawReverseIcon(center.copy(y = center.y - size.height * 0.055f), size.width * 0.185f)
+            extraLayout?.let {
+                drawOutlinedText(it, center.copy(y = center.y + size.height * 0.145f), outline = size.width * 0.016f)
+            }
+        }
+
+        UnoType.WILD_DRAW_SIX, UnoType.WILD_DRAW_TEN -> extraLayout?.let {
+            drawOutlinedText(it, center, outline = size.width * 0.020f)
+        }
+
+        UnoType.WILD_COLOR_ROULETTE -> {
+            drawWildColorEllipse(center)
+            extraLayout?.let {
+                drawOutlinedText(it, center, outline = size.width * 0.018f)
+            }
+        }
     }
 }
 
@@ -489,6 +562,7 @@ private fun DrawScope.drawWildMiniOval(center: Offset) {
  */
 @Composable
 internal fun BackArtwork(width: Dp, compact: Boolean = false) {
+    val mercy = LocalNoMercy.current
     val measurer = rememberTextMeasurer()
     val layout = remember(width, measurer) {
         measurer.measure(
@@ -503,6 +577,20 @@ internal fun BackArtwork(width: Dp, compact: Boolean = false) {
             softWrap = false,
         )
     }
+    val mercyLayout = remember(width, measurer) {
+        measurer.measure(
+            text = AnnotatedString("NO MERCY"),
+            style = TextStyle(
+                fontSize = (width.value * 0.108f).sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.SansSerif,
+                letterSpacing = (width.value * 0.004f).sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+            ),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
     Canvas(Modifier.fillMaxSize()) {
         val widthPx = size.width
         // 和正面完全一致：白卡底 + 内缩 5.5% 宽的彩面，白边粗细相同。
@@ -510,45 +598,92 @@ internal fun BackArtwork(width: Dp, compact: Boolean = false) {
         val radius = CornerRadius(widthPx * 0.075f)
         val innerTopLeft = Offset(margin, margin)
         val innerSize = Size(size.width - margin * 2f, size.height - margin * 2f)
-        drawRect(UnoColors.CardWhite)
-        drawRoundRect(UnoColors.CardBack, innerTopLeft, innerSize, radius)
-        val face = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    Rect(innerTopLeft, innerSize),
-                    radius,
-                    radius,
-                    radius,
-                    radius,
+        drawRect(if (mercy) Color(0xFF08080A) else UnoColors.CardWhite)
+        drawRoundRect(
+            if (mercy) Color(0xFF4C0B12) else UnoColors.CardBack,
+            innerTopLeft,
+            innerSize,
+            radius,
+        )
+        if (mercy) {
+            // 暗红色底再加一点由中心向四角的暗角，和 No Mercy 正面呼应。
+            drawRect(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.35f to Color.Transparent,
+                        1f to Color(0xAA000000),
+                    ),
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    radius = widthPx * 1.02f,
                 ),
             )
-        }
-        // 红椭圆沿用正面 swoosh 的角度；小牌背按比例收一点，避免在头像框里糊成一整块红。
-        clipPath(face) {
-            rotate(-56f) {
-                val ovalW = widthPx * if (compact) 0.98f else 1.22f
-                val ovalH = size.height * if (compact) 0.42f else 0.50f
-                drawOval(
-                    color = UnoColors.Red,
-                    topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
-                    size = Size(ovalW, ovalH),
+        } else {
+            val face = Path().apply {
+                addRoundRect(
+                    RoundRect(
+                        Rect(innerTopLeft, innerSize),
+                        radius,
+                        radius,
+                        radius,
+                        radius,
+                    ),
                 )
+            }
+            // 红椭圆沿用正面 swoosh 的角度；小牌背按比例收一点，避免在头像框里糊成一整块红。
+            clipPath(face) {
+                rotate(-56f) {
+                    val ovalW = widthPx * if (compact) 0.98f else 1.22f
+                    val ovalH = size.height * if (compact) 0.42f else 0.50f
+                    drawOval(
+                        color = UnoColors.Red,
+                        topLeft = Offset((size.width - ovalW) / 2f, (size.height - ovalH) / 2f),
+                        size = Size(ovalW, ovalH),
+                    )
+                }
             }
         }
         val center = Offset(size.width / 2f, size.height / 2f)
-        val topLeft = Offset(
-            center.x - layout.size.width / 2f,
-            center.y - layout.size.height / 2f,
-        )
-        // UNO 字标顺着红椭圆的斜度排布。
-        rotate(-32f, pivot = center) {
-            drawTextOutline(layout, topLeft, widthPx * 0.030f, Color.White)
-            drawTextOutline(layout, topLeft, widthPx * 0.020f, Color(0xFF121212))
-            drawText(
-                textLayoutResult = layout,
-                color = UnoColors.Yellow,
-                topLeft = topLeft,
+        if (mercy) {
+            // 黑框暗红底：黄色 UNO，下方一行白字黑边的 NO MERCY。
+            val unoCenter = Offset(center.x, center.y - size.height * 0.085f)
+            val unoTopLeft = Offset(
+                unoCenter.x - layout.size.width / 2f,
+                unoCenter.y - layout.size.height / 2f,
             )
+            rotate(-12f, pivot = unoCenter) {
+                drawTextOutline(layout, unoTopLeft, widthPx * 0.028f, Color.White)
+                drawTextOutline(layout, unoTopLeft, widthPx * 0.016f, Color.Black)
+                drawText(
+                    textLayoutResult = layout,
+                    color = UnoColors.Yellow,
+                    topLeft = unoTopLeft,
+                )
+            }
+            val mercyTopLeft = Offset(
+                center.x - mercyLayout.size.width / 2f,
+                center.y + size.height * 0.135f - mercyLayout.size.height / 2f,
+            )
+            drawTextOutline(mercyLayout, mercyTopLeft, widthPx * 0.022f, Color.Black)
+            drawText(
+                textLayoutResult = mercyLayout,
+                color = Color.White,
+                topLeft = mercyTopLeft,
+            )
+        } else {
+            val topLeft = Offset(
+                center.x - layout.size.width / 2f,
+                center.y - layout.size.height / 2f,
+            )
+            // UNO 字标顺着红椭圆的斜度排布。
+            rotate(-32f, pivot = center) {
+                drawTextOutline(layout, topLeft, widthPx * 0.030f, Color.White)
+                drawTextOutline(layout, topLeft, widthPx * 0.020f, Color(0xFF121212))
+                drawText(
+                    textLayoutResult = layout,
+                    color = UnoColors.Yellow,
+                    topLeft = topLeft,
+                )
+            }
         }
     }
 }
@@ -567,17 +702,23 @@ fun MiniCardBack(
     detailed: Boolean = true,
 ) {
     val shape = RoundedCornerShape((width.value * 0.14f).dp)
+    val mercy = LocalNoMercy.current
     Box(
         modifier
             .size(width, height)
             .clip(shape)
             .background(UnoColors.CardBack)
             // 叠在下面的牌只露白边；最上面那张由 BackArtwork 自己画同等比例的白边和白卡底。
+            // No Mercy 的牌背是黑框，叠牌露出的边也改成近黑色。
             .then(
                 if (detailed) {
                     Modifier
                 } else {
-                    Modifier.border(0.7.dp, Color(0xF2FFFFFF), shape)
+                    Modifier.border(
+                        0.9.dp,
+                        if (mercy) Color(0xFF55555F) else Color(0xF2FFFFFF),
+                        shape,
+                    )
                 },
             ),
         contentAlignment = Alignment.Center,

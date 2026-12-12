@@ -51,12 +51,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.hfq.uno.R
 import com.hfq.uno.engine.Difficulty
+import com.hfq.uno.engine.GameMode
 import com.hfq.uno.i18n.AppLocale
 import com.hfq.uno.i18n.PlayerNames
 
 @Composable
 fun LobbyScreen(
-    onStart: (name: String, avatar: String, players: Int, difficulty: Difficulty) -> Unit,
+    onStart: (name: String, avatar: String, players: Int, difficulty: Difficulty, mode: GameMode) -> Unit,
     onMultiplayer: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -76,10 +77,18 @@ fun LobbyScreen(
         val saved = prefs.getString("difficulty", Difficulty.NORMAL.name)
         mutableStateOf(if (Difficulty.entries.any { it.name == saved }) saved else Difficulty.NORMAL.name)
     }
+    var modeName by rememberSaveable {
+        val saved = prefs.getString("mode", GameMode.CLASSIC.name)
+        mutableStateOf(
+            if (GameMode.entries.any { it.name == saved }) saved ?: GameMode.CLASSIC.name
+            else GameMode.CLASSIC.name,
+        )
+    }
     var language by rememberSaveable { mutableStateOf(AppLocale.savedTag(context)) }
     var showAvatarMenu by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     val difficulty = Difficulty.entries.firstOrNull { it.name == difficultyName } ?: Difficulty.NORMAL
+    val mode = GameMode.entries.firstOrNull { it.name == modeName } ?: GameMode.CLASSIC
 
     Box(
         Modifier
@@ -162,6 +171,41 @@ fun LobbyScreen(
                     }
                 }
 
+                SectionLabel(stringResource(R.string.lobby_mode))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    GameMode.entries.forEach { option ->
+                        val selected = option == mode
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) UnoColors.Gold.copy(alpha = 0.16f) else UnoColors.PanelLight,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) UnoColors.Gold.copy(alpha = 0.7f) else Color(0x12FFFFFF),
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable { modeName = option.name }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = modeLabel(option),
+                                color = if (selected) UnoColors.Gold else UnoColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = modeDesc(option),
+                                color = UnoColors.TextSecondary,
+                                fontSize = 9.sp,
+                                lineHeight = 12.sp,
+                            )
+                        }
+                    }
+                }
+
                 SectionLabel(stringResource(R.string.lobby_players))
                 StepSetting(
                     valueText = stringResource(R.string.lobby_players_value, players),
@@ -210,8 +254,9 @@ fun LobbyScreen(
                         .putString("avatar", avatar)
                         .putInt("player_count", players)
                         .putString("difficulty", difficulty.name)
+                        .putString("mode", mode.name)
                         .apply()
-                    onStart(finalName, avatar, players, difficulty)
+                    onStart(finalName, avatar, players, difficulty, mode)
                 }
                 OutlinedButton(stringResource(R.string.lobby_multiplayer)) {
                     prefs.edit()

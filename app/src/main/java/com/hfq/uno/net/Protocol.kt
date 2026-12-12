@@ -18,6 +18,8 @@ object Protocol {
     const val TYPE_PASS = "pass"
     const val TYPE_UNO = "uno"
     const val TYPE_CHALLENGE = "challenge"
+    const val TYPE_SWAP = "swap"
+    const val TYPE_ROULETTE = "roulette"
     const val TYPE_NEXT_ROUND = "nextRound"
 
     const val TYPE_WELCOME = "welcome"
@@ -50,6 +52,12 @@ object Protocol {
         .put("accept", accept)
         .line()
 
+    /** No Mercy：7 换牌目标。 */
+    fun swap(targetSeat: Int): String = envelope(TYPE_SWAP).put("target", targetSeat).line()
+
+    /** No Mercy：颜色轮盘选色。 */
+    fun roulette(color: String): String = envelope(TYPE_ROULETTE).put("color", color).line()
+
     fun nextRound(): String = envelope(TYPE_NEXT_ROUND).line()
 
     fun welcome(seat: Int, room: JSONObject): String = envelope(TYPE_WELCOME)
@@ -79,11 +87,18 @@ object Protocol {
             .put("host", isHost)
             .put("bot", isBot)
 
-    fun configJson(playerCount: Int, startingHand: Int, difficulty: String, turnSeconds: Int): JSONObject = JSONObject()
+    fun configJson(
+        playerCount: Int,
+        startingHand: Int,
+        difficulty: String,
+        turnSeconds: Int,
+        mode: String,
+    ): JSONObject = JSONObject()
         .put("playerCount", playerCount)
         .put("startingHand", startingHand)
         .put("difficulty", difficulty)
         .put("turnSeconds", turnSeconds)
+        .put("mode", mode)
 
     fun decode(line: String): JSONObject? = runCatching {
         val obj = JSONObject(line)

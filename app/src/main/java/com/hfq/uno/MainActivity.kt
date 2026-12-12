@@ -71,6 +71,10 @@ class MainActivity : ComponentActivity() {
                     seat = intent.getIntExtra("seat", 0),
                     total = intent.getIntExtra("count", 18),
                 )
+                "com.hfq.uno.DEBUG_NO_MERCY" -> vm.debugNoMercyGame()
+                "com.hfq.uno.DEBUG_MERCY_HAND" -> vm.debugMercyHand()
+                "com.hfq.uno.DEBUG_SWAP" -> vm.debugSwapChoice()
+                "com.hfq.uno.DEBUG_ROULETTE" -> vm.debugRouletteChoice()
             }
         }
     }
@@ -95,6 +99,10 @@ class MainActivity : ComponentActivity() {
                 addAction("com.hfq.uno.DEBUG_UNO_BURST")
                 addAction("com.hfq.uno.DEBUG_REMOTE_CATCH")
                 addAction("com.hfq.uno.DEBUG_BIG_HAND")
+                addAction("com.hfq.uno.DEBUG_NO_MERCY")
+                addAction("com.hfq.uno.DEBUG_MERCY_HAND")
+                addAction("com.hfq.uno.DEBUG_SWAP")
+                addAction("com.hfq.uno.DEBUG_ROULETTE")
             }
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(debugReceiver, filter, Context.RECEIVER_EXPORTED)
@@ -124,6 +132,8 @@ class MainActivity : ComponentActivity() {
                             onCallUno = vm::callUno,
                             onCatchUno = vm::catchUno,
                             onRespondChallenge = vm::respondChallenge,
+                            onSwapTarget = vm::chooseSwapTarget,
+                            onRouletteColor = vm::chooseRouletteColor,
                             onNextRound = vm::nextRound,
                             onLeave = vm::leaveToLobby,
                         )
@@ -136,6 +146,8 @@ class MainActivity : ComponentActivity() {
                             onCallUno = guestVm::callUno,
                             onCatchUno = guestVm::catchUno,
                             onRespondChallenge = guestVm::respondChallenge,
+                            onSwapTarget = guestVm::chooseSwapTarget,
+                            onRouletteColor = guestVm::chooseRouletteColor,
                             onNextRound = guestVm::nextRound,
                             onLeave = guestVm::leave,
                         )
@@ -155,6 +167,8 @@ class MainActivity : ComponentActivity() {
                                     onCallUno = vm::callUno,
                                     onCatchUno = vm::catchUno,
                                     onRespondChallenge = vm::respondChallenge,
+                                    onSwapTarget = vm::chooseSwapTarget,
+                                    onRouletteColor = vm::chooseRouletteColor,
                                     onNextRound = vm::nextRound,
                                     onLeave = vm::leaveToLobby,
                                 )

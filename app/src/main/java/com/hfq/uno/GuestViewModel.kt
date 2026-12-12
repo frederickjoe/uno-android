@@ -103,6 +103,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                 startingHand = config.optInt("startingHand", 7),
                 difficulty = difficulty,
                 turnSeconds = config.optInt("turnSeconds", 10).coerceIn(5, 60),
+                mode = com.hfq.uno.engine.GameMode.fromName(config.optString("mode")),
             ),
             players = playerUis,
             mySeat = seat,
@@ -232,6 +233,22 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         animating = true
         render()
         mp.guestChallenge(accept = !challengeIt)
+    }
+
+    /** No Mercy：出 7 后选择换牌对象。 */
+    fun chooseSwapTarget(targetSeat: Int) {
+        if (animating) return
+        baseUi = baseUi.copy(pendingSwapSeat = -1)
+        render()
+        mp.guestSwapTarget(targetSeat)
+    }
+
+    /** No Mercy：颜色轮盘选择颜色。 */
+    fun chooseRouletteColor(color: UnoColor) {
+        if (animating) return
+        baseUi = baseUi.copy(rouletteSeat = -1)
+        render()
+        mp.guestRoulette(color.name)
     }
 
     fun nextRound() {

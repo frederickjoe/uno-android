@@ -28,8 +28,10 @@ data class PlayerUi(
     val lastPlayed: UnoCard? = null,
     /** 联机时由房主控制：头像变红、允许别人抢喊的时间点。 */
     val catchable: Boolean = false,
+    /** No Mercy：25 张手牌被淘汰。 */
+    val out: Boolean = false,
 ) {
-    val needsUnoCall: Boolean get() = cardCount == 1 && !calledUno
+    val needsUnoCall: Boolean get() = cardCount == 1 && !calledUno && !out
     val isBot: Boolean get() = !isHuman
 }
 
@@ -59,6 +61,13 @@ data class GameUi(
     val afterDrawSeat: Int = -1,
     val afterDrawCardIndex: Int = -1,
     val pendingDraw: Int = 0,
+    /** No Mercy 罚抽链上一张抽牌牌的面值。 */
+    val pendingDrawValue: Int = 0,
+    /** No Mercy 出 7 后等待换牌对象的座位；-1 表示没有。 */
+    val pendingSwapSeat: Int = -1,
+    /** No Mercy 颜色轮盘等待选择的座位；-1 表示没有。 */
+    val rouletteSeat: Int = -1,
+    val rouletteSourceSeat: Int = -1,
     val challenge: ChallengeUi? = null,
     /** 联机当前回合剩余毫秒；-1 表示不显示倒计时。 */
     val turnRemainingMs: Long = -1L,
@@ -81,12 +90,18 @@ data class GameUi(
     val unoBurstCatch: Boolean = false,
 ) {
     val myPlayer: PlayerUi? get() = players.firstOrNull { it.seat == mySeat }
-    val isMyTurn: Boolean get() = currentSeat == mySeat && !roundOver && challenge == null
+    val noMercy: Boolean get() = config.mode == com.hfq.uno.engine.GameMode.NO_MERCY
+    /** 自己正在做 7 换牌 / 颜色轮盘选择，这期间不能出牌。 */
+    val hasChoicePending: Boolean get() = pendingSwapSeat == mySeat || rouletteSeat == mySeat
+    val isMyTurn: Boolean
+        get() = currentSeat == mySeat && !roundOver && challenge == null && !hasChoicePending
     val needsMyUnoCall: Boolean get() = myPlayer?.needsUnoCall == true && !roundOver
     val canDraw: Boolean get() = isMyTurn && afterDrawSeat != mySeat && !animating
     /** 当前玩家需要接住的累计罚抽。 */
     val penaltyPending: Boolean get() = pendingDraw > 0
-    val canPass: Boolean get() = isMyTurn && afterDrawSeat == mySeat && !animating
+    /** No Mercy 摸到能出的牌后必须打出。 */
+    val mustPlayDrawn: Boolean get() = noMercy && isMyTurn && afterDrawSeat == mySeat
+    val canPass: Boolean get() = !noMercy && isMyTurn && afterDrawSeat == mySeat && !animating
     val canRespondChallenge: Boolean get() = challenge?.targetSeat == mySeat && !roundOver && !animating
     val winnerName: String get() = players.firstOrNull { it.seat == winnerSeat }?.name.orEmpty()
     val opponentPlayers: List<PlayerUi>
@@ -109,6 +124,7 @@ fun gameUiFromSnapshot(
         startingHand = configObj.optInt("startingHand", 7),
         difficulty = difficulty,
         turnSeconds = configObj.optInt("turnSeconds", 10).coerceIn(5, 60),
+        mode = com.hfq.uno.engine.GameMode.fromName(configObj.optString("mode")),
     )
     val currentSeat = obj.optInt("currentSeat", 0)
     val players = ArrayList<PlayerUi>()
@@ -129,6 +145,7 @@ fun gameUiFromSnapshot(
             isMe = seat == mySeat,
             isTurn = seat == currentSeat,
             catchable = p.optBoolean("catchable", count == 1 && !p.optBoolean("calledUno")),
+            out = p.optBoolean("out"),
         )
     }
     players.sortBy { it.seat }
@@ -150,9 +167,19 @@ fun gameUiFromSnapshot(
     val top = (obj.optJSONObject("top") ?: JSONObject()).takeIf { it.has("t") }?.let(UnoCard::fromJson)
     val currentColor = UnoColor.fromName(obj.optString("currentColor"))
     val pendingDraw = obj.optInt("pendingDraw", 0)
+    val pendingDrawValue = obj.optInt("pendingDrawValue", 0)
+    val mercy = config.mode == com.hfq.uno.engine.GameMode.NO_MERCY
     val indices = if (playable.isEmpty() && top != null) {
         myHand.indices.filterTo(LinkedHashSet()) { i ->
-            if (pendingDraw > 0) isPenaltyCard(myHand[i]) else isCardPlayable(myHand[i], top, currentColor)
+            if (pendingDraw > 0) {
+                if (mercy) {
+                    com.hfq.uno.engine.isNoMercyPenaltyCard(myHand[i], pendingDrawValue)
+                } else {
+                    isPenaltyCard(myHand[i])
+                }
+            } else {
+                isCardPlayable(myHand[i], top, currentColor)
+            }
         }
     } else {
         playable
@@ -195,6 +222,10 @@ fun gameUiFromSnapshot(
         afterDrawSeat = obj.optInt("afterDrawSeat", -1),
         afterDrawCardIndex = obj.optInt("afterDrawCardIndex", -1),
         pendingDraw = pendingDraw,
+        pendingDrawValue = pendingDrawValue,
+        pendingSwapSeat = obj.optInt("pendingSwapSeat", -1),
+        rouletteSeat = obj.optInt("rouletteSeat", -1),
+        rouletteSourceSeat = obj.optInt("rouletteSourceSeat", -1),
         challenge = challenge,
         turnRemainingMs = obj.optLong("turnRemainingMs", -1L),
         roundNumber = obj.optInt("round", 1),

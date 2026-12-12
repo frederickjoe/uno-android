@@ -38,6 +38,13 @@
     <string name="card_draw_two">+2</string>
     <string name="card_wild">万能牌</string>
     <string name="card_wild_draw_four">+4</string>
+    <string name="card_draw_four">彩色 +4</string>
+    <string name="card_skip_everyone">跳过所有人</string>
+    <string name="card_discard_all">弃同色</string>
+    <string name="card_wild_reverse_draw_four">万能反转 +4</string>
+    <string name="card_wild_draw_six">万能 +6</string>
+    <string name="card_wild_draw_ten">万能 +10</string>
+    <string name="card_wild_color_roulette">颜色轮盘</string>
 
     <string name="difficulty_easy_label">轻松</string>
     <string name="difficulty_easy_desc">机器人随性出牌，常常忘记喊 UNO。</string>
@@ -55,6 +62,11 @@
     <string name="lobby_bots">机器人</string>
     <string name="lobby_bots_value">%1$d 个</string>
     <string name="lobby_difficulty">机器人难度</string>
+    <string name="lobby_mode">游戏模式</string>
+    <string name="mode_classic">经典</string>
+    <string name="mode_no_mercy">毫不留情</string>
+    <string name="mode_classic_desc">熟悉的 108 张牌。</string>
+    <string name="mode_no_mercy_desc">168 张牌，+6/+10、叠牌与 25 张淘汰规则。</string>
     <string name="lobby_start">开始游戏</string>
     <string name="lobby_multiplayer">WiFi Direct 联机</string>
     <string name="lobby_settings">设置</string>
@@ -80,6 +92,7 @@
     <string name="game_draw">摸牌</string>
     <string name="game_draw_penalty">摸 %1$d 张</string>
     <string name="game_penalty_mine">受罚 %1$d 张：出 +2/+4，或摸 %1$d 张</string>
+    <string name="game_penalty_mine_mercy">受罚 %1$d 张：叠 +%2$d 或更大的抽牌，或摸 %1$d 张</string>
     <string name="game_penalty_waiting">%1$s 正在接 %2$d 张罚抽</string>
     <string name="game_pass">不出</string>
     <string name="game_uno">UNO！</string>
@@ -108,6 +121,14 @@
     <string name="game_leave_confirm">确定离开本局？</string>
     <string name="game_playable_hint">能出的牌会发光。</string>
     <string name="game_waiting_challenge">+4 挑战等待中</string>
+    <string name="game_swap_title">和谁交换手牌…</string>
+    <string name="game_roulette_title">选择一个颜色，%1$s 要一直摸到它为止</string>
+    <string name="game_roulette_self">选择一个颜色，你要一直摸到它为止</string>
+    <string name="game_roulette_waiting">等待 %1$s 选择颜色…</string>
+    <string name="game_swap_waiting">等待 %1$s 选择换牌对象…</string>
+    <string name="game_eliminated">已淘汰</string>
+    <string name="game_mercy_rule">手牌达到 25 张就会被淘汰。</string>
+    <string name="game_no_mercy_badge">NO MERCY</string>
 
     <string name="log_played">%1$s 出了 %2$s</string>
     <string name="log_played_color">%1$s 出了 %2$s，并选择了%3$s</string>
@@ -121,6 +142,15 @@
     <string name="log_wild_color">%1$s 选择了%2$s</string>
     <string name="log_draw_four">%1$s 对 %2$s 打出 +4（累计 %3$d 张）</string>
     <string name="log_penalty_stack">%1$s 把 +2 叠给 %2$s（累计 %3$d 张）</string>
+    <string name="log_mercy_penalty">%1$s 对 %3$s 打出 +%2$d（累计 %4$d 张）</string>
+    <string name="log_skip_everyone">%1$s 跳过了所有人，再出一张！</string>
+    <string name="log_discard_all">%1$s 弃掉了 %2$d 张%3$s牌</string>
+    <string name="log_hands_passed">%1$s 打出 0，所有人的手牌都传给了下家</string>
+    <string name="log_swap_pending">%1$s 打出 7，必须交换手牌</string>
+    <string name="log_hands_swapped">%1$s 和 %2$s 交换了手牌</string>
+    <string name="log_roulette_pending">%1$s 要为颜色轮盘选择颜色</string>
+    <string name="log_roulette_result">%1$s 摸了 %2$d 张，直到出现%3$s</string>
+    <string name="log_player_out">%1$s 手牌达到 25 张，被淘汰！</string>
     <string name="log_challenge_success">%1$s 挑战成功，%2$s 抽 4 张！</string>
     <string name="log_challenge_failed">%1$s 挑战失败，抽 6 张！</string>
     <string name="log_round_won">%1$s 赢下本局！</string>
@@ -133,6 +163,8 @@
     <string name="error_round_over">本局已经结束。</string>
     <string name="error_already_drew">这一回合已经摸过牌了。</string>
     <string name="error_not_drawn_card">摸牌后只能出刚摸到的那张，或选择不出。</string>
+    <string name="error_choice_pending">先完成当前的选择。</string>
+    <string name="error_must_play_drawn">摸到了能出的牌，必须打出它。</string>
     <string name="error_cannot_draw">现在不能摸牌。</string>
 
     <string name="mp_title">WiFi Direct 联机</string>
@@ -147,6 +179,7 @@
     <string name="mp_seats_left">还能加入 %1$d 位朋友</string>
     <string name="mp_bot_difficulty">机器人难度</string>
     <string name="mp_turn_timer">回合倒计时</string>
+    <string name="mp_mode">游戏模式</string>
     <string name="mp_turn_seconds_value">%1$d 秒</string>
     <string name="mp_turn_timer_hint">超时自动打出第一张能出的牌；都不能出就摸一张。</string>
     <string name="mp_create_wait">创建并等待</string>

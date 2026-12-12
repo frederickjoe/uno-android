@@ -4,7 +4,7 @@
 
 ## 1. 项目速览
 
-- 纯离线 UNO：1 名真人 + 1~11 个机器人，2~12 人圆桌；支持 WiFi Direct 面对面联机。
+- 纯离线 UNO：1 名真人 + 1~11 个机器人，2~12 人圆桌；支持经典与毫不留情（Show'em No Mercy）两种模式；支持 WiFi Direct 面对面联机。
 - Kotlin + Jetpack Compose + Material3，单 Activity，竖屏。
 - 包名 `com.hfq.uno`，`minSdk 24` / `targetSdk 35` / `compileSdk 35`。
 - 没有 `gradlew` wrapper，使用本机 Gradle 8.9。
@@ -26,7 +26,7 @@ $GRADLE -p . assembleRelease --console=plain
 
 不要用 `| tail` 吞掉 Gradle 退出码；用日志文件再 grep `BUILD SUCCESSFUL`。
 
-当前单元测试 37 个，覆盖牌堆、出牌规则、UNO 抢喊、+4 挑战、机器人自博弈、快照脱敏、抢喊保护期快照、回合倒计时快照、TCP 协议、快照到 UI 的映射。
+当前单元测试 46 个，覆盖牌堆、出牌规则、UNO 抢喊、+4 挑战、机器人自博弈、快照脱敏、抢喊保护期快照、回合倒计时快照、TCP 协议、快照到 UI 的映射，以及 No Mercy 牌堆/罚抽链/7 换牌/颜色轮盘/25 张淘汰。
 
 ## 3. 关键不变量
 
@@ -45,11 +45,13 @@ $GRADLE -p . assembleRelease --console=plain
 13. **叠牌规则**：`+2` 不再立即结算，而是 `pendingDraw += 2` 并把回合交给下家；下家可以出任意颜色的 `+2`（继续累加）或 `+4`（结束链条并进入挑战），否则 `drawCard` 摸走 `pendingDraw` 张并被跳过。`playableIndices` 在 `pendingDraw > 0` 时只返回 +2/+4，非罚抽牌不可出。机器人由 `UnoBot.decide` 里的罚抽分支处理。
 14. **联机回合倒计时**：仅联机模式生效；创建房间时可设 5～60 秒（步长 5，默认 10）。房主用 `SystemClock.elapsedRealtime()` 权威计时，把 `turnRemainingMs` 和 `config.turnSeconds` 写进快照；客人按快照里的剩余毫秒本地逐帧播放，不额外轮询。当前座位的头像框金色描边就是进度弧，随时间逆时针缩短，底下保留淡金底轨。同一座位连续操作不重置计时；出牌动画期间等下一个玩家真正能操作时再开始。超时由房主自动打出第一张能出的牌（万能牌按手牌里最多的颜色选色，最后一张会先自动喊 UNO）；一张都出不了就摸一张并结束回合。+4 挑战期间暂停倒计时，交给挑战的 18 秒超时处理。
 
+15. **毫不留情（Show'em No Mercy）**：`GameMode.NO_MERCY` 使用 168 张牌（80 数字 + 48 彩色功能 + 16 彩色 +4/跳过所有人 + 24 万能）。罚抽链只能接面值不小于 `pendingDrawValue` 的抽牌牌（+2/+4/+6/+10/万能反转 +4）；抽不到能出的牌要一直摸到能出并立刻打出；25 张淘汰，剩最后一人获胜。7 换牌、0 传牌、弃同色、跳过所有人、颜色轮盘由引擎产生对应 `UnoEvent`，7/轮盘的选择通过 `swap`/`roulette` 协议上行。两人局万能反转 +4 的罚抽回到自己，仍可继续叠回去。**No Mercy 牌面用 `LocalNoMercy` 切换：彩面压暗、四角暗角、外框和斜椭圆改黑，只有万能牌中间的白色斜椭圆保持白色；牌背是黑框暗红底、黄色 UNO 下方加白字黑边 NO MERCY。**
+
 ## 4. 代码地图
 
 | 文件 | 职责 |
 |---|---|
-| `engine/Cards.kt` | 牌、标准牌堆、出牌合法性 |
+| `engine/Cards.kt` | 牌、经典/No Mercy 牌堆、出牌合法性、罚抽牌判定 |
 | `engine/UnoEngine.kt` | 状态机、UNO、+4、发牌、快照 |
 | `engine/UnoBot.kt` | 机器人出牌、抢喊、挑战概率 |
 | `net/WifiDirectController.kt` | WiFi Direct 建组、DNS-SD 广播/搜索 |
@@ -87,6 +89,10 @@ adb shell am broadcast -a com.hfq.uno.DEBUG_PENALTY     # 强制自己接到 +2 
 adb shell am broadcast -a com.hfq.uno.DEBUG_UNO_BURST [--ei seat N] [--ez catch true]  # 重播喊 UNO / 抢喊特效
 adb shell am broadcast -a com.hfq.uno.DEBUG_REMOTE_CATCH [--ei catcher 1] [--ei target 0]  # 模拟远端真人抢 UNO
 adb shell am broadcast -a com.hfq.uno.DEBUG_BIG_HAND [--ei seat 0] [--ei count 18]  # 把手牌补到指定张数，检查堆叠与横向滑动
+adb shell am broadcast -a com.hfq.uno.DEBUG_NO_MERCY   # 直接开一局 4 人 No Mercy
+adb shell am broadcast -a com.hfq.uno.DEBUG_MERCY_HAND  # 发一套 No Mercy 新牌检查牌面
+adb shell am broadcast -a com.hfq.uno.DEBUG_SWAP        # 强制 7 换牌选择面板
+adb shell am broadcast -a com.hfq.uno.DEBUG_ROULETTE    # 强制颜色轮盘选择面板
 ```
 
 界面状态用 `uiautomator dump` + 文本找 bounds，不要硬编码旧坐标。

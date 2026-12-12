@@ -7,6 +7,10 @@
 ## 功能
 
 - 完整标准 UNO 牌堆：108 张牌，数字 0-9、禁止、反转、+2、万能牌、万能 +4。
+- **毫不留情（Show'em No Mercy）模式**：
+  - 168 张牌；彩色 +4、跳过所有人、弃同色、7 换牌、0 传牌、颜色轮盘、万能反转 +4、万能 +6/+10。
+  - 抽牌只能叠等值或更大的抽牌牌；手牌达到 25 张立即淘汰，最后留在场上的人获胜。
+  - 该模式牌面压暗并带四角暗角，白色外框与斜椭圆改成黑色（万能牌中间的白色斜椭圆保留）；牌背为黑框暗红底，黄色 UNO 下方带白字黑边的 NO MERCY。
 - 2~12 人局，可混入机器人；机器人三档难度（轻松 / 标准 / 高手）。
 - **UNO 抢喊机制**：
   - 别人只剩一张牌且没喊 UNO 时，整个头像框变红并盖上半透明 UNO 水印，点整块头像框即可抢喊。
@@ -59,7 +63,7 @@ export BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0
 ```bash
 cd <项目根目录>
 
-# 36 个单元测试
+# 46 个单元测试
 $GRADLE -p . testDebugUnitTest --console=plain
 
 # Debug APK
@@ -103,7 +107,7 @@ $BUILD_TOOLS/apksigner verify --verbose Uno-1.0.apk
 ## 代码结构
 
 ```text
-engine/Cards.kt            牌、牌堆、出牌合法性
+engine/Cards.kt            牌、经典/No Mercy 牌堆、出牌合法性、罚抽牌判定
 engine/UnoEngine.kt        权威牌局状态机、UNO 抢喊、+4 挑战、脱敏快照
 engine/UnoBot.kt           机器人出牌/抢喊/挑战决策
 net/WifiDirectController.kt WiFi Direct 建组、DNS-SD 房间广播/搜索

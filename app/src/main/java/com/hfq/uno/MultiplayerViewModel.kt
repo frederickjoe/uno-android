@@ -3,6 +3,7 @@ package com.hfq.uno
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import com.hfq.uno.engine.Difficulty
+import com.hfq.uno.engine.GameMode
 import com.hfq.uno.net.Mp
 import com.hfq.uno.net.MpPhase
 
@@ -26,7 +27,8 @@ class MultiplayerViewModel(app: Application) : AndroidViewModel(app) {
         bots: Int,
         difficulty: Difficulty,
         turnSeconds: Int,
-    ) = mp.createRoom(roomName, name, avatar, seats, bots, difficulty, turnSeconds)
+        mode: GameMode = GameMode.CLASSIC,
+    ) = mp.createRoom(roomName, name, avatar, seats, bots, difficulty, turnSeconds, mode)
 
     fun hostStartGame() = mp.hostStartGame()
 

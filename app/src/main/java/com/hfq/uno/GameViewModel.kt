@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hfq.uno.engine.BotAction
 import com.hfq.uno.engine.Difficulty
+import com.hfq.uno.engine.GameMode
 import com.hfq.uno.engine.PlayError
 import com.hfq.uno.engine.RoundPhase
 import com.hfq.uno.engine.UnoBot
@@ -84,7 +85,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private var unoBurstSeat = -1
     private var unoBurstCatch = false
 
-    fun startGame(name: String, avatar: String, playerCount: Int, difficulty: Difficulty) {
+    fun startGame(
+        name: String,
+        avatar: String,
+        playerCount: Int,
+        difficulty: Difficulty,
+        mode: GameMode = GameMode.CLASSIC,
+    ) {
         resetRuntime()
         mpMode = false
         remoteHumanSeats = emptySet()
@@ -92,6 +99,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             playerCount = playerCount.coerceIn(2, 12),
             startingHand = 7,
             difficulty = difficulty,
+            mode = mode,
         )
         val e = UnoEngine(config)
         e.players[0].name = name.ifBlank { PlayerNames.random() }
@@ -282,6 +290,32 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         afterMutation(before)
     }
 
+    /** No Mercy：出 7 后选择换牌对象。 */
+    fun chooseSwapTarget(targetSeat: Int) {
+        if (animationBusy) return
+        val e = engine ?: return
+        val before = e.events.size
+        val result = e.chooseSwapTarget(0, targetSeat)
+        if (!result.ok) {
+            showError(result.error)
+            return
+        }
+        afterMutation(before)
+    }
+
+    /** No Mercy：颜色轮盘选择要翻出的颜色。 */
+    fun chooseRouletteColor(color: UnoColor) {
+        if (animationBusy) return
+        val e = engine ?: return
+        val before = e.events.size
+        val result = e.chooseRouletteColor(0, color)
+        if (!result.ok) {
+            showError(result.error)
+            return
+        }
+        afterMutation(before)
+    }
+
     fun nextRound() {
         if (animationBusy) return
         val e = engine ?: return
@@ -355,6 +389,29 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
 
     fun debugGiveWildCards() {
         if (engine?.debugGiveWildCards(0) == true) {
+            refresh()
+        }
+    }
+
+    /** 仅 debug：直接开一局 4 人 No Mercy，检查深色牌面。 */
+    fun debugNoMercyGame() {
+        startGame("You", "🙂", 4, Difficulty.NORMAL, GameMode.NO_MERCY)
+    }
+
+    fun debugMercyHand() {
+        if (engine?.debugGiveNoMercyCards(0) == true) {
+            refresh()
+        }
+    }
+
+    fun debugSwapChoice() {
+        if (engine?.debugForceSwap(0) == true) {
+            refresh()
+        }
+    }
+
+    fun debugRouletteChoice() {
+        if (engine?.debugForceRoulette(0) == true) {
             refresh()
         }
     }
@@ -435,6 +492,22 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         if (e.challenge?.targetSeat != seat) return
         val before = e.events.size
         if (e.respondChallenge(seat, challengeIt = !accept).ok) afterMutation(before)
+    }
+
+    override fun applyRemoteSwap(seat: Int, targetSeat: Int) {
+        if (animationBusy) return
+        val e = engine ?: return
+        if (!mpMode || e.pendingSwapSeat != seat) return
+        val before = e.events.size
+        if (e.chooseSwapTarget(seat, targetSeat).ok) afterMutation(before)
+    }
+
+    override fun applyRemoteRoulette(seat: Int, color: UnoColor) {
+        if (animationBusy) return
+        val e = engine ?: return
+        if (!mpMode || e.rouletteSeat != seat) return
+        val before = e.events.size
+        if (e.chooseRouletteColor(seat, color).ok) afterMutation(before)
     }
 
     override fun remoteNextRound() {
@@ -621,7 +694,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     /** 倒计时到点：自动打出第一张能出的牌；一张都出不了就摸牌并结束回合。 */
     private fun autoPlayOrDraw(e: UnoEngine, seat: Int) {
         val p = e.players.getOrNull(seat) ?: return
+        // 卡在 7 换牌 / 颜色轮盘：自动选一个合法目标，避免计时卡死。
+        if (e.pendingSwapSeat == seat) {
+            val target = e.players.filter { !it.out && it.seat != seat }
+                .minByOrNull { it.hand.size }?.seat
+            if (target != null) e.chooseSwapTarget(seat, target)
+            return
+        }
+        if (e.rouletteSeat == seat) {
+            e.chooseRouletteColor(seat, UnoColor.playableColors.random())
+            return
+        }
         if (e.afterDrawSeat == seat) {
+            if (e.noMercy) {
+                val index = e.afterDrawCardIndex
+                val card = p.hand.getOrNull(index)
+                if (card != null && e.playCard(seat, index, if (card.isWild) autoWildColor(p) else null).ok) {
+                    return
+                }
+            }
             e.passAfterDraw(seat)
             return
         }
@@ -702,6 +793,30 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 if (e.phase == RoundPhase.ROUND_OVER) {
                     refresh()
                     return@launch
+                }
+                // No Mercy 的 7 换牌 / 颜色轮盘：真人等待按钮，机器人自动选。
+                if (e.pendingSwapSeat >= 0 || e.rouletteSeat >= 0) {
+                    val choiceSeat = if (e.pendingSwapSeat >= 0) e.pendingSwapSeat else e.rouletteSeat
+                    val chooser = e.players.getOrNull(choiceSeat) ?: return@launch
+                    if (chooser.isHuman) {
+                        refresh()
+                        return@launch
+                    }
+                    refresh()
+                    delay(b.thinkDelayMs())
+                    if (!isActive) return@launch
+                    if (e.pendingSwapSeat != choiceSeat && e.rouletteSeat != choiceSeat) continue
+                    val before = e.events.size
+                    if (e.pendingSwapSeat == choiceSeat) {
+                        val target = e.players.filter { !it.out && it.seat != choiceSeat }
+                            .minByOrNull { it.hand.size }?.seat
+                        if (target != null) e.chooseSwapTarget(choiceSeat, target)
+                    } else {
+                        e.chooseRouletteColor(choiceSeat, UnoColor.playableColors.random())
+                    }
+                    playFlights(flightsSince(before))
+                    refresh()
+                    continue
                 }
                 val c = e.challenge
                 if (c != null) {

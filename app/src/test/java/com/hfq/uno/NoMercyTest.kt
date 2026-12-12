@@ -1,0 +1,202 @@
+package com.hfq.uno
+
+import com.hfq.uno.engine.GameMode
+import com.hfq.uno.engine.RoundPhase
+import com.hfq.uno.engine.UnoCard
+import com.hfq.uno.engine.UnoColor
+import com.hfq.uno.engine.UnoConfig
+import com.hfq.uno.engine.UnoEngine
+import com.hfq.uno.engine.UnoEvent
+import com.hfq.uno.engine.UnoType
+import com.hfq.uno.engine.buildNoMercyDeck
+import com.hfq.uno.engine.isNoMercyPenaltyCard
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Show'em No Mercy：牌堆构成、罚抽链、跳过所有人、弃同色、7/0 与 25 张淘汰。 */
+class NoMercyTest {
+    private fun engine(count: Int = 4, seed: Long = 13L): UnoEngine =
+        UnoEngine(UnoConfig(playerCount = count, mode = GameMode.NO_MERCY), seed)
+            .also { it.startRound() }
+
+    private fun UnoEngine.give(seat: Int, vararg cards: UnoCard) {
+        players[seat].hand.clear()
+        players[seat].hand += cards
+        players[seat].calledUno = false
+    }
+
+    @Test
+    fun deckHas168CardsWithNoMercyComposition() {
+        val deck = buildNoMercyDeck()
+        assertEquals(168, deck.size)
+        assertEquals(80, deck.count { it.type == UnoType.NUMBER })
+        assertEquals(12, deck.count { it.type == UnoType.SKIP })
+        assertEquals(12, deck.count { it.type == UnoType.REVERSE })
+        assertEquals(12, deck.count { it.type == UnoType.DRAW_TWO })
+        assertEquals(12, deck.count { it.type == UnoType.DISCARD_ALL })
+        assertEquals(8, deck.count { it.type == UnoType.DRAW_FOUR })
+        assertEquals(8, deck.count { it.type == UnoType.SKIP_EVERYONE })
+        assertEquals(8, deck.count { it.type == UnoType.WILD_REVERSE_DRAW_FOUR })
+        assertEquals(8, deck.count { it.type == UnoType.WILD_COLOR_ROULETTE })
+        assertEquals(4, deck.count { it.type == UnoType.WILD_DRAW_SIX })
+        assertEquals(4, deck.count { it.type == UnoType.WILD_DRAW_TEN })
+        assertEquals(0, deck.count { it.type == UnoType.WILD })
+    }
+
+    @Test
+    fun penaltyCardMustBeEqualOrHigher() {
+        val plus2 = UnoCard(UnoColor.RED, UnoType.DRAW_TWO)
+        val plus4 = UnoCard(UnoColor.BLUE, UnoType.DRAW_FOUR)
+        val plus10 = UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_TEN)
+        assertFalse(isNoMercyPenaltyCard(plus2, minValue = 4))
+        assertTrue(isNoMercyPenaltyCard(plus4, minValue = 4))
+        assertTrue(isNoMercyPenaltyCard(plus10, minValue = 6))
+        assertFalse(isNoMercyPenaltyCard(UnoCard(UnoColor.RED, UnoType.SKIP), minValue = 2))
+    }
+
+    @Test
+    fun drawTwoThenDrawFourStacksTotal() {
+        val e = engine(3)
+        val seat = e.currentSeat
+        val target = e.nextSeat(seat)
+        val color = e.currentColor
+        e.give(seat, UnoCard(color, UnoType.DRAW_TWO), UnoCard(color, UnoType.NUMBER, 1))
+        assertTrue(e.playCard(seat, 0).ok)
+        assertEquals(2, e.pendingDraw)
+        assertEquals(2, e.pendingDrawValue)
+        assertEquals(target, e.currentSeat)
+
+        e.give(target, UnoCard(UnoColor.GREEN, UnoType.DRAW_FOUR), UnoCard(UnoColor.GREEN, UnoType.NUMBER, 2))
+        val playable = e.playableIndices(target)
+        assertTrue(playable.contains(0))
+        assertTrue(e.playCard(target, 0).ok)
+        assertEquals(6, e.pendingDraw)
+        assertEquals(4, e.pendingDrawValue)
+        assertEquals(e.nextSeat(target), e.currentSeat)
+    }
+
+    @Test
+    fun skipEveryoneKeepsCurrentPlayer() {
+        val e = engine(4)
+        val seat = e.currentSeat
+        val color = e.currentColor
+        e.give(
+            seat,
+            UnoCard(color, UnoType.SKIP_EVERYONE),
+            UnoCard(color, UnoType.NUMBER, 1),
+            UnoCard(color, UnoType.NUMBER, 2),
+        )
+        assertTrue(e.playCard(seat, 0).ok)
+        assertEquals(seat, e.currentSeat)
+        assertTrue(e.events.any { it is UnoEvent.SkippedEveryone })
+    }
+
+    @Test
+    fun discardAllDropsMatchingColor() {
+        val e = engine(4)
+        val seat = e.currentSeat
+        val color = e.currentColor
+        val other = UnoColor.playableColors.first { it != color }
+        e.give(
+            seat,
+            UnoCard(color, UnoType.DISCARD_ALL),
+            UnoCard(color, UnoType.NUMBER, 1),
+            UnoCard(color, UnoType.NUMBER, 2),
+            UnoCard(other, UnoType.NUMBER, 3),
+            UnoCard(other, UnoType.NUMBER, 4),
+        )
+        assertTrue(e.playCard(seat, 0).ok)
+        val hand = e.players[seat].hand
+        assertEquals(2, hand.size)
+        assertTrue(hand.all { it.color == other })
+        val event = e.events.filterIsInstance<UnoEvent.DiscardedAll>().last()
+        assertEquals(2, event.count)
+    }
+
+    @Test
+    fun sevenSwapsHands() {
+        val e = engine(3)
+        val seat = e.currentSeat
+        val target = e.nextSeat(seat)
+        val color = e.currentColor
+        e.give(
+            seat,
+            UnoCard(color, UnoType.NUMBER, 7),
+            UnoCard(color, UnoType.NUMBER, 1),
+            UnoCard(color, UnoType.NUMBER, 2),
+        )
+        e.give(target, UnoCard(color, UnoType.NUMBER, 9))
+        assertTrue(e.playCard(seat, 0).ok)
+        assertEquals(seat, e.pendingSwapSeat)
+        assertTrue(e.chooseSwapTarget(seat, target).ok)
+        assertEquals(-1, e.pendingSwapSeat)
+        assertEquals(1, e.players[seat].hand.size)
+        assertEquals(2, e.players[target].hand.size)
+        assertEquals(target, e.currentSeat)
+        assertTrue(e.events.any { it is UnoEvent.HandsSwapped })
+    }
+
+    @Test
+    fun colorRouletteDrawsUntilTargetColor() {
+        val e = engine(3)
+        val seat = e.currentSeat
+        val target = e.nextSeat(seat)
+        val color = e.currentColor
+        e.give(
+            seat,
+            UnoCard(UnoColor.WILD, UnoType.WILD_COLOR_ROULETTE),
+            UnoCard(color, UnoType.NUMBER, 1),
+        )
+        assertTrue(e.playCard(seat, 0, UnoColor.BLUE).ok)
+        assertEquals(target, e.rouletteSeat)
+        assertEquals(seat, e.rouletteSourceSeat)
+        val before = e.players[target].hand.size
+        assertTrue(e.chooseRouletteColor(target, UnoColor.RED).ok)
+        assertEquals(-1, e.rouletteSeat)
+        val event = e.events.filterIsInstance<UnoEvent.RouletteResult>().last()
+        assertTrue(event.count >= 1)
+        assertEquals(before + event.count, e.players[target].hand.size)
+    }
+
+    @Test
+    fun wildReverseDrawFourComesBackToSelfWithTwoPlayers() {
+        val e = engine(2)
+        val seat = e.currentSeat
+        val color = e.currentColor
+        e.give(
+            seat,
+            UnoCard(UnoColor.WILD, UnoType.WILD_REVERSE_DRAW_FOUR),
+            UnoCard(color, UnoType.NUMBER, 1),
+        )
+        assertTrue(e.playCard(seat, 0, UnoColor.GREEN).ok)
+        assertEquals(4, e.pendingDraw)
+        assertEquals(seat, e.currentSeat)
+        // 仍可以叠一张 +4 推回给对手。
+        e.give(
+            seat,
+            UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_FOUR),
+            UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_SIX),
+        )
+        assertTrue(e.playCard(seat, 1, UnoColor.RED).ok)
+        assertEquals(10, e.pendingDraw)
+        assertEquals(e.nextSeat(seat), e.currentSeat)
+    }
+
+    @Test
+    fun reaching25CardsEliminatesAndEndsTwoPlayerRound() {
+        val e = engine(2)
+        val loser = e.nextSeat(e.currentSeat)
+        val winner = e.players.first { it.seat != loser }.seat
+        assertTrue(e.debugFillHand(loser, 23))
+        assertTrue(e.debugForcePenalty(loser, 2))
+        assertTrue(e.drawCard(loser).ok)
+        assertTrue(e.players[loser].out)
+        assertTrue(e.players[loser].hand.isEmpty())
+        assertEquals(RoundPhase.ROUND_OVER, e.phase)
+        assertEquals(winner, e.winnerSeat)
+        assertNotNull(e.events.filterIsInstance<UnoEvent.PlayerOut>().lastOrNull())
+    }
+}

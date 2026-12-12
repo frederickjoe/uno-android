@@ -5,6 +5,7 @@ import android.net.wifi.p2p.WifiP2pDevice
 import android.util.Log
 import com.hfq.uno.R
 import com.hfq.uno.engine.Difficulty
+import com.hfq.uno.engine.GameMode
 import com.hfq.uno.engine.UnoColor
 import com.hfq.uno.i18n.PlayerNames
 import com.hfq.uno.i18n.tr
@@ -48,6 +49,8 @@ interface MpHostBridge {
     fun applyRemotePass(seat: Int)
     fun applyRemoteUno(seat: Int, targetSeat: Int)
     fun applyRemoteChallenge(seat: Int, accept: Boolean)
+    fun applyRemoteSwap(seat: Int, targetSeat: Int)
+    fun applyRemoteRoulette(seat: Int, color: UnoColor)
     fun remoteNextRound()
     fun remoteLeft(seat: Int)
 }
@@ -98,6 +101,7 @@ class MultiplayerController(private val appContext: Context) {
     private var roomBots = 2
     private var roomDifficulty = Difficulty.NORMAL
     private var roomTurnSeconds = 10
+    private var roomMode = GameMode.CLASSIC
     private var hostName = tr(R.string.common_host)
     private var hostAvatar = "😎"
     private var roomLocked = false
@@ -179,6 +183,7 @@ class MultiplayerController(private val appContext: Context) {
         bots: Int,
         difficulty: Difficulty,
         turnSeconds: Int = 10,
+        mode: GameMode = GameMode.CLASSIC,
     ) {
         clearError()
         val w = ensureWifi() ?: return
@@ -186,6 +191,7 @@ class MultiplayerController(private val appContext: Context) {
         roomBots = bots.coerceIn(0, roomSeats - 1)
         roomDifficulty = difficulty
         roomTurnSeconds = turnSeconds.coerceIn(5, 60)
+        roomMode = mode
         hostName = name
         hostAvatar = avatar
         _roomName.value = roomName
@@ -264,6 +270,11 @@ class MultiplayerController(private val appContext: Context) {
             Protocol.TYPE_PASS -> bridge.applyRemotePass(seat)
             Protocol.TYPE_UNO -> bridge.applyRemoteUno(seat, msg.optInt("target", -1))
             Protocol.TYPE_CHALLENGE -> bridge.applyRemoteChallenge(seat, msg.optBoolean("accept", true))
+            Protocol.TYPE_SWAP -> bridge.applyRemoteSwap(seat, msg.optInt("target", -1))
+            Protocol.TYPE_ROULETTE -> {
+                val color = UnoColor.fromName(msg.optString("color"))
+                if (!color.isWild) bridge.applyRemoteRoulette(seat, color)
+            }
             Protocol.TYPE_NEXT_ROUND -> bridge.remoteNextRound()
         }
     }
@@ -324,8 +335,15 @@ class MultiplayerController(private val appContext: Context) {
             startingHand = 7,
             difficulty = roomDifficulty,
             turnSeconds = roomTurnSeconds,
+            mode = roomMode,
         )
-        val configJson = Protocol.configJson(total, 7, roomDifficulty.name, roomTurnSeconds)
+        val configJson = Protocol.configJson(
+            total,
+            7,
+            roomDifficulty.name,
+            roomTurnSeconds,
+            roomMode.name,
+        )
         val playersJson = JSONArray()
         playersJson.put(Protocol.roomPlayer(0, hostName, hostAvatar, isHost = true, isBot = false))
         humans.forEach { h ->
@@ -595,6 +613,10 @@ class MultiplayerController(private val appContext: Context) {
     fun guestUno(targetSeat: Int): Boolean = client?.send(Protocol.uno(targetSeat)) ?: false
 
     fun guestChallenge(accept: Boolean): Boolean = client?.send(Protocol.challenge(accept)) ?: false
+
+    fun guestSwapTarget(targetSeat: Int): Boolean = client?.send(Protocol.swap(targetSeat)) ?: false
+
+    fun guestRoulette(color: String): Boolean = client?.send(Protocol.roulette(color)) ?: false
 
     fun guestNextRound(): Boolean = client?.send(Protocol.nextRound()) ?: false
 

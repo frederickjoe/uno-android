@@ -28,17 +28,15 @@ class UnoBot(
                 Difficulty.HARD -> 0.97
             }
             if (random.nextDouble() > chance) return BotAction.Draw
-            // 优先用 +2 接，把 +4 留到关键时候。
-            val index = options.minByOrNull { i ->
-                if (hand[i].type == UnoType.DRAW_TWO) 0 else 1
-            } ?: return BotAction.Draw
+            // 优先用面值最小的抽牌牌接，把大牌留到关键时候。
+            val index = options.minByOrNull { i -> hand[i].type.drawValue } ?: return BotAction.Draw
             return BotAction.Play(index, colorFor(hand, index, engine.currentColor))
         }
         // 抽牌后只能出刚抽到的那张，或选择不出。
         if (engine.afterDrawSeat == seat) {
             val index = engine.afterDrawCardIndex
             if (index in hand.indices && isCardPlayable(hand[index], engine.topCard, engine.currentColor)) {
-                if (random.nextDouble() < drawPlayThreshold) {
+                if (engine.noMercy || random.nextDouble() < drawPlayThreshold) {
                     return BotAction.Play(index, colorFor(hand, index, engine.currentColor))
                 }
             }
@@ -109,10 +107,17 @@ class UnoBot(
         var score = 0
         if (card.isWild) score -= 30
         when (card.type) {
+            UnoType.WILD_DRAW_TEN -> score += if (dangerous) 130 else 15
+            UnoType.WILD_DRAW_SIX -> score += if (dangerous) 120 else 14
+            UnoType.WILD_REVERSE_DRAW_FOUR -> score += if (dangerous) 100 else 12
             UnoType.WILD_DRAW_FOUR -> score += if (dangerous) 90 else 10
+            UnoType.DRAW_FOUR -> score += if (dangerous) 88 else 10
             UnoType.DRAW_TWO -> score += if (dangerous) 80 else 25
+            UnoType.SKIP_EVERYONE -> score += if (dangerous) 75 else 30
             UnoType.SKIP -> score += if (dangerous) 70 else 22
             UnoType.REVERSE -> score += if (dangerous) 60 else 18
+            UnoType.DISCARD_ALL -> score += if (dangerous) 55 else 20
+            UnoType.WILD_COLOR_ROULETTE -> score += if (dangerous) 50 else 8
             UnoType.WILD -> score += 5
             UnoType.NUMBER -> score += when {
                 dangerous -> 30

@@ -2,6 +2,7 @@ package com.hfq.uno.ui
 
 import com.hfq.uno.R
 import com.hfq.uno.engine.Difficulty
+import com.hfq.uno.engine.GameMode
 import com.hfq.uno.engine.PlayError
 import com.hfq.uno.engine.UnoCard
 import com.hfq.uno.engine.UnoColor
@@ -23,8 +24,15 @@ fun cardFaceText(card: UnoCard): String = when (card.type) {
     UnoType.SKIP -> "⊘"
     UnoType.REVERSE -> "↺"
     UnoType.DRAW_TWO -> "+2"
+    UnoType.DRAW_FOUR -> "+4"
+    UnoType.SKIP_EVERYONE -> "↻"
+    UnoType.DISCARD_ALL -> "ALL"
     UnoType.WILD -> "WILD"
     UnoType.WILD_DRAW_FOUR -> "+4"
+    UnoType.WILD_REVERSE_DRAW_FOUR -> "+4"
+    UnoType.WILD_DRAW_SIX -> "+6"
+    UnoType.WILD_DRAW_TEN -> "+10"
+    UnoType.WILD_COLOR_ROULETTE -> "?"
 }
 
 /** 左上角小牌值：普通万能牌缩成 W，避免堆叠时露出一长串。 */
@@ -36,8 +44,15 @@ fun cardTypeName(card: UnoCard): String = when (card.type) {
     UnoType.SKIP -> tr(R.string.card_skip)
     UnoType.REVERSE -> tr(R.string.card_reverse)
     UnoType.DRAW_TWO -> tr(R.string.card_draw_two)
+    UnoType.DRAW_FOUR -> tr(R.string.card_draw_four)
+    UnoType.SKIP_EVERYONE -> tr(R.string.card_skip_everyone)
+    UnoType.DISCARD_ALL -> tr(R.string.card_discard_all)
     UnoType.WILD -> tr(R.string.card_wild)
     UnoType.WILD_DRAW_FOUR -> tr(R.string.card_wild_draw_four)
+    UnoType.WILD_REVERSE_DRAW_FOUR -> tr(R.string.card_wild_reverse_draw_four)
+    UnoType.WILD_DRAW_SIX -> tr(R.string.card_wild_draw_six)
+    UnoType.WILD_DRAW_TEN -> tr(R.string.card_wild_draw_ten)
+    UnoType.WILD_COLOR_ROULETTE -> tr(R.string.card_wild_color_roulette)
 }
 
 fun cardLogName(card: UnoCard): String =
@@ -55,6 +70,16 @@ fun difficultyDesc(difficulty: Difficulty): String = when (difficulty) {
     Difficulty.HARD -> tr(R.string.difficulty_hard_desc)
 }
 
+fun modeLabel(mode: GameMode): String = when (mode) {
+    GameMode.CLASSIC -> tr(R.string.mode_classic)
+    GameMode.NO_MERCY -> tr(R.string.mode_no_mercy)
+}
+
+fun modeDesc(mode: GameMode): String = when (mode) {
+    GameMode.CLASSIC -> tr(R.string.mode_classic_desc)
+    GameMode.NO_MERCY -> tr(R.string.mode_no_mercy_desc)
+}
+
 fun playErrorText(error: PlayError): String = when (error) {
     PlayError.NONE -> ""
     PlayError.NOT_YOUR_TURN -> tr(R.string.error_not_your_turn)
@@ -65,6 +90,8 @@ fun playErrorText(error: PlayError): String = when (error) {
     PlayError.ROUND_OVER -> tr(R.string.error_round_over)
     PlayError.ALREADY_DREW -> tr(R.string.error_already_drew)
     PlayError.NOT_DRAWN_CARD -> tr(R.string.error_not_drawn_card)
+    PlayError.CHOICE_PENDING -> tr(R.string.error_choice_pending)
+    PlayError.MUST_PLAY_DRAWN -> tr(R.string.error_must_play_drawn)
 }
 
 fun formatEvent(players: List<PlayerUi>, event: UnoEvent): String {
@@ -100,6 +127,14 @@ fun formatEvent(players: List<PlayerUi>, event: UnoEvent): String {
             event.total,
         )
 
+        is UnoEvent.PenaltyPlayed -> tr(
+            R.string.log_mercy_penalty,
+            name(event.source),
+            event.value,
+            name(event.target),
+            event.total,
+        )
+
         is UnoEvent.DrawFourPlayed -> tr(
             R.string.log_draw_four,
             name(event.source),
@@ -112,6 +147,31 @@ fun formatEvent(players: List<PlayerUi>, event: UnoEvent): String {
             tr(R.string.log_challenge_failed, name(event.target))
         }
 
+        is UnoEvent.SkippedEveryone -> tr(R.string.log_skip_everyone, name(event.seat))
+        is UnoEvent.DiscardedAll -> tr(
+            R.string.log_discard_all,
+            name(event.seat),
+            event.count,
+            colorName(event.color),
+        )
+
+        is UnoEvent.HandsPassed -> tr(R.string.log_hands_passed, name(event.seat))
+        is UnoEvent.SwapPending -> tr(R.string.log_swap_pending, name(event.seat))
+        is UnoEvent.HandsSwapped -> tr(
+            R.string.log_hands_swapped,
+            name(event.source),
+            name(event.target),
+        )
+
+        is UnoEvent.RoulettePending -> tr(R.string.log_roulette_pending, name(event.seat))
+        is UnoEvent.RouletteResult -> tr(
+            R.string.log_roulette_result,
+            name(event.seat),
+            event.count,
+            colorName(event.color),
+        )
+
+        is UnoEvent.PlayerOut -> tr(R.string.log_player_out, name(event.seat))
         is UnoEvent.RoundWon -> tr(R.string.log_round_won, name(event.seat))
     }
 }

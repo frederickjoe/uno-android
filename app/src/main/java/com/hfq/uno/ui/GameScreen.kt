@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +42,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -319,6 +322,8 @@ fun GameScreen(
     onCallUno: () -> Unit,
     onCatchUno: (Int) -> Unit,
     onRespondChallenge: (Boolean) -> Unit,
+    onSwapTarget: (Int) -> Unit,
+    onRouletteColor: (UnoColor) -> Unit,
     onNextRound: () -> Unit,
     onLeave: () -> Unit,
 ) {
@@ -351,6 +356,7 @@ fun GameScreen(
                 ),
             ),
     ) {
+        CompositionLocalProvider(LocalNoMercy provides ui.noMercy) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -594,6 +600,39 @@ fun GameScreen(
             RoundOverOverlay(ui = ui, onNextRound = onNextRound, onLeave = { showLeaveConfirm = true })
         }
 
+        // No Mercy：7 换牌 / 颜色轮盘。轮到自己时固定在底部出面板，其他人看到中央等待提示。
+        if (ui.pendingSwapSeat == ui.mySeat) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                SwapSheet(ui = ui, onPick = onSwapTarget)
+            }
+        } else if (ui.pendingSwapSeat >= 0) {
+            val chooser = ui.players.firstOrNull { it.seat == ui.pendingSwapSeat }?.name.orEmpty()
+            CenterHint(stringResource(R.string.game_swap_waiting, chooser))
+        }
+
+        if (ui.rouletteSeat == ui.mySeat) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                RouletteSheet(ui = ui, onPick = onRouletteColor)
+            }
+        } else if (ui.rouletteSeat >= 0) {
+            val chooser = ui.players.firstOrNull { it.seat == ui.rouletteSeat }?.name.orEmpty()
+            CenterHint(stringResource(R.string.game_roulette_waiting, chooser))
+        }
+
         ui.toast?.let { text ->
             Box(
                 Modifier
@@ -627,6 +666,7 @@ fun GameScreen(
                     }
                 },
             )
+        }
         }
     }
 
@@ -667,12 +707,13 @@ private fun TopBar(ui: GameUi, onLeave: () -> Unit) {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = if (ui.direction > 0) {
-                    stringResource(R.string.game_direction_clockwise)
-                } else {
-                    stringResource(R.string.game_direction_counter)
-                } + " · " + stringResource(R.string.game_draw_pile, ui.drawPileCount),
-                color = UnoColors.TextSecondary,
+                text = (if (ui.noMercy) stringResource(R.string.game_no_mercy_badge) + " · " else "") +
+                    if (ui.direction > 0) {
+                        stringResource(R.string.game_direction_clockwise)
+                    } else {
+                        stringResource(R.string.game_direction_counter)
+                    } + " · " + stringResource(R.string.game_draw_pile, ui.drawPileCount),
+                color = if (ui.noMercy) UnoColors.Gold.copy(alpha = 0.9f) else UnoColors.TextSecondary,
                 fontSize = 10.sp,
             )
         }
@@ -1197,6 +1238,14 @@ private fun PlayerChip(
                         fontSize = 8.sp,
                     )
                 }
+                if (player.out) {
+                    Text(
+                        text = stringResource(R.string.game_eliminated),
+                        color = UnoColors.Danger,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
 
             if (catchable) {
@@ -1386,12 +1435,22 @@ private fun CenterTable(
                 text = when {
                     ui.challenge != null -> stringResource(R.string.game_waiting_challenge)
                     ui.roundOver -> ""
-                    ui.pendingDraw > 0 && ui.isMyTurn -> stringResource(R.string.game_penalty_mine, ui.pendingDraw)
+                    ui.pendingDraw > 0 && ui.isMyTurn -> if (ui.noMercy) {
+                        stringResource(
+                            R.string.game_penalty_mine_mercy,
+                            ui.pendingDraw,
+                            ui.pendingDrawValue,
+                        )
+                    } else {
+                        stringResource(R.string.game_penalty_mine, ui.pendingDraw)
+                    }
                     ui.pendingDraw > 0 -> stringResource(
                         R.string.game_penalty_waiting,
                         ui.players.firstOrNull { it.seat == ui.currentSeat }?.name.orEmpty(),
                         ui.pendingDraw,
                     )
+                    ui.hasChoicePending -> stringResource(R.string.game_your_turn)
+                    ui.mustPlayDrawn -> stringResource(R.string.error_must_play_drawn)
                     ui.isMyTurn && ui.afterDrawSeat == ui.mySeat -> stringResource(R.string.game_drawn_playable)
                     ui.isMyTurn -> stringResource(R.string.game_your_turn)
                     else -> stringResource(
@@ -1541,7 +1600,7 @@ private fun MyArea(
                         primary = true,
                         onClick = onPlaySelected,
                     )
-                    if (ui.afterDrawSeat == ui.mySeat) {
+                    if (ui.afterDrawSeat == ui.mySeat && !ui.noMercy) {
                         ActionButton(
                             text = stringResource(R.string.game_pass),
                             enabled = true,
@@ -1621,6 +1680,136 @@ private fun ActionButton(
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
         )
+    }
+}
+
+@Composable
+private fun BoxScope.CenterHint(text: String) {
+    Box(
+        Modifier
+            .align(Alignment.Center)
+            .padding(horizontal = 32.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(UnoColors.Panel.copy(alpha = 0.96f))
+            .border(1.dp, UnoColors.Gold.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        Text(
+            text = text,
+            color = UnoColors.TextPrimary,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun SwapSheet(ui: GameUi, onPick: (Int) -> Unit) {
+    val candidates = ui.players.filter { !it.out && it.seat != ui.mySeat }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .widthIn(max = 480.dp)
+            .shadow(18.dp, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(UnoColors.Panel)
+            .border(2.dp, UnoColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.game_swap_title),
+            color = UnoColors.Gold,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Black,
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 210.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(candidates.size) { index ->
+                val p = candidates[index]
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(UnoColors.PanelLight)
+                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
+                        .clickable { onPick(p.seat) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = p.avatar, fontSize = 20.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = p.name,
+                        color = UnoColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.game_cards, p.cardCount),
+                        color = UnoColors.TextSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouletteSheet(ui: GameUi, onPick: (UnoColor) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .widthIn(max = 480.dp)
+            .shadow(18.dp, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(UnoColors.Panel)
+            .border(2.dp, UnoColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.game_roulette_self),
+            color = UnoColors.Gold,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Black,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            UnoColor.playableColors.forEach { color ->
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(UnoColors.PanelLight)
+                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
+                        .clickable { onPick(color) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ColorDot(color, 16.dp)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = colorName(color),
+                            color = UnoColors.TextPrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

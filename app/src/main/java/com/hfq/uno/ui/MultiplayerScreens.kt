@@ -55,6 +55,7 @@ import androidx.core.content.ContextCompat
 import com.hfq.uno.MultiplayerViewModel
 import com.hfq.uno.R
 import com.hfq.uno.engine.Difficulty
+import com.hfq.uno.engine.GameMode
 import com.hfq.uno.i18n.AppLocale
 import com.hfq.uno.i18n.PlayerNames
 import com.hfq.uno.net.MpPhase
@@ -83,7 +84,15 @@ fun MultiplayerHomeScreen(vm: MultiplayerViewModel, onBack: () -> Unit) {
     var turnSeconds by rememberSaveable {
         mutableIntStateOf(prefs.getInt("mp_turn_seconds", 10).coerceIn(5, 60))
     }
+    var modeName by rememberSaveable {
+        val saved = prefs.getString("mp_mode", GameMode.CLASSIC.name)
+        mutableStateOf(
+            if (GameMode.entries.any { it.name == saved }) saved ?: GameMode.CLASSIC.name
+            else GameMode.CLASSIC.name,
+        )
+    }
     val difficulty = Difficulty.entries.firstOrNull { it.name == difficultyName } ?: Difficulty.NORMAL
+    val mode = GameMode.entries.firstOrNull { it.name == modeName } ?: GameMode.CLASSIC
     val rooms by vm.rooms.collectAsState()
     val peers by vm.peers.collectAsState()
     val error by vm.error.collectAsState()
@@ -139,6 +148,7 @@ fun MultiplayerHomeScreen(vm: MultiplayerViewModel, onBack: () -> Unit) {
             .putInt("mp_bots", bots)
             .putString("mp_difficulty", difficulty.name)
             .putInt("mp_turn_seconds", turnSeconds)
+            .putString("mp_mode", mode.name)
             .apply()
         vm.createRoom(
             roomName = finalName,
@@ -148,6 +158,7 @@ fun MultiplayerHomeScreen(vm: MultiplayerViewModel, onBack: () -> Unit) {
             bots = bots,
             difficulty = difficulty,
             turnSeconds = turnSeconds,
+            mode = mode,
         )
     }
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -291,6 +302,35 @@ fun MultiplayerHomeScreen(vm: MultiplayerViewModel, onBack: () -> Unit) {
                                 innerTextField()
                             }
                         },
+                    )
+
+                    SectionLabel(stringResource(R.string.mp_mode))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GameMode.entries.forEach { option ->
+                            val selected = option == mode
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) UnoColors.Gold else UnoColors.PanelLight)
+                                    .clickable { modeName = option.name },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = modeLabel(option),
+                                    color = if (selected) Color(0xFF241A00) else UnoColors.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = modeDesc(mode),
+                        color = UnoColors.TextSecondary,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(start = 2.dp),
                     )
 
                     SectionLabel(stringResource(R.string.mp_seats))
