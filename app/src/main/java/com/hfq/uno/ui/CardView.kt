@@ -572,39 +572,43 @@ private fun DrawScope.drawDrawFourCenter(center: Offset) {
 }
 
 /**
- * 万能 +6 / +10 的中央图案：按数量摆出对应张数的彩色小牌。
- * 6 张排成 3×2，10 张排成 5×2；牌再小也保持可辨认的颜色块。
+ * 万能 +6 / +10 的中央图案：和 +4 一样把彩色小牌叠起来。
+ * 6 张排成 3×2、10 张排成 5×2，每张略微错位和旋转，形成重叠的牌堆。
  */
 private fun DrawScope.drawMiniCardCluster(center: Offset, count: Int) {
     val columns = if (count <= 6) 3 else 5
     val rows = (count + columns - 1) / columns
-    val cardW = size.width * if (count <= 6) 0.100f else 0.068f
-    val cardH = size.height * if (count <= 6) 0.155f else 0.105f
-    val gapX = size.width * if (count <= 6) 0.022f else 0.014f
-    val gapY = size.height * if (count <= 6) 0.030f else 0.022f
+    val cardW = size.width * if (count <= 6) 0.135f else 0.110f
+    val cardH = size.height * if (count <= 6) 0.195f else 0.165f
+    val stepX = cardW * if (count <= 6) 0.70f else 0.58f
+    val stepY = cardH * if (count <= 6) 0.60f else 0.60f
     val radius = CornerRadius(cardW * 0.18f)
     val outline = (size.width * 0.008f).coerceAtLeast(1f)
-    val totalW = columns * cardW + (columns - 1) * gapX
-    val totalH = rows * cardH + (rows - 1) * gapY
+    val totalW = (columns - 1) * stepX + cardW
+    val totalH = (rows - 1) * stepY + cardH
     val startX = center.x - totalW / 2f
     val startY = center.y - totalH / 2f
-    val palette = listOf(UnoColors.Red, UnoColors.Blue, UnoColors.Yellow, UnoColors.Green)
+    val palette = listOf(UnoColors.Red, UnoColors.Yellow, UnoColors.Blue, UnoColors.Green)
+    val angles = floatArrayOf(-11f, 7f, -4f, 9f, -8f, 5f, -10f, 4f, -6f, 8f)
     repeat(count) { index ->
         val col = index % columns
         val row = index / columns
-        val topLeft = Offset(
-            startX + col * (cardW + gapX),
-            startY + row * (cardH + gapY),
-        )
+        // 第二排整体错开一点，避免看起来像整齐的表格。
+        val stagger = if (row % 2 == 1) stepX * 0.24f else 0f
+        val cx = startX + col * stepX + stagger + cardW / 2f
+        val cy = startY + row * stepY + cardH / 2f
+        val topLeft = Offset(cx - cardW / 2f, cy - cardH / 2f)
         val color = palette[index % palette.size]
-        drawRoundRect(color, topLeft, Size(cardW, cardH), radius)
-        drawRoundRect(
-            color = Color.Black,
-            topLeft = topLeft,
-            size = Size(cardW, cardH),
-            cornerRadius = radius,
-            style = Stroke(outline),
-        )
+        rotate(angles[index % angles.size], pivot = Offset(cx, cy)) {
+            drawRoundRect(color, topLeft, Size(cardW, cardH), radius)
+            drawRoundRect(
+                color = Color.Black,
+                topLeft = topLeft,
+                size = Size(cardW, cardH),
+                cornerRadius = radius,
+                style = Stroke(outline),
+            )
+        }
     }
 }
 
