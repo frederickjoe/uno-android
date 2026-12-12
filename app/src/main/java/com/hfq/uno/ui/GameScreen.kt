@@ -124,6 +124,14 @@ private fun glowColorFor(color: UnoColor): Color = when (color) {
     UnoColor.WILD -> UnoColors.Gold
 }
 
+/** 牌桌外的页面背景跟随当前牌色，蓝色就是原来的深蓝。 */
+private fun boardTint(color: UnoColor): List<Color> = when (color) {
+    UnoColor.RED -> listOf(Color(0xFF3A141C), Color(0xFF1E0A10), Color(0xFF0E0407))
+    UnoColor.YELLOW -> listOf(Color(0xFF3A2D0C), Color(0xFF201906), Color(0xFF0E0A02))
+    UnoColor.GREEN -> listOf(Color(0xFF10371F), Color(0xFF081D11), Color(0xFF030E08))
+    UnoColor.BLUE, UnoColor.WILD -> listOf(Color(0xFF122039), Color(0xFF08111F), Color(0xFF040A13))
+}
+
 /**
  * 桌沿辉光的 Paint/Shader 持有者：着色器只在颜色或尺寸变化时重建，
  * 逐帧只更新旋转矩阵，避免每帧分配。
@@ -347,13 +355,29 @@ fun GameScreen(
         }
     }
 
+    // 页面背景跟随当前牌色；蓝色保持原来的深蓝。
+    val tint = boardTint(ui.currentColor)
+    val boardTop by animateColorAsState(
+        targetValue = tint[0],
+        animationSpec = tween(durationMillis = 550),
+        label = "boardTop",
+    )
+    val boardMid by animateColorAsState(
+        targetValue = tint[1],
+        animationSpec = tween(durationMillis = 550),
+        label = "boardMid",
+    )
+    val boardBottom by animateColorAsState(
+        targetValue = tint[2],
+        animationSpec = tween(durationMillis = 550),
+        label = "boardBottom",
+    )
+
     Box(
         Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF122039), UnoColors.Board, UnoColors.BoardDeep),
-                ),
+                Brush.verticalGradient(listOf(boardTop, boardMid, boardBottom)),
             ),
     ) {
         CompositionLocalProvider(LocalNoMercy provides ui.noMercy) {

@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -110,7 +111,7 @@ fun LobbyScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(14.dp))
-            UnoLogo()
+            UnoLogo(mercy = mode == GameMode.NO_MERCY)
             Spacer(Modifier.height(4.dp))
             Text(
                 text = stringResource(R.string.lobby_subtitle),
@@ -326,8 +327,8 @@ fun LobbyScreen(
 }
 
 @Composable
-private fun UnoLogo() {
-    // 主界面 logo 直接复用牌背：黑底 + 红色斜椭圆 + 黄色 UNO。
+private fun UnoLogo(mercy: Boolean) {
+    // 主界面 logo 直接复用牌背；切到毫不留情时同步换成 NO MERCY 牌背。
     val width = 78.dp
     val height = 104.dp
     val shape = RoundedCornerShape(16.dp)
@@ -338,7 +339,9 @@ private fun UnoLogo() {
             .clip(shape)
             .background(UnoColors.CardBack),
     ) {
-        BackArtwork(width = width)
+        CompositionLocalProvider(LocalNoMercy provides mercy) {
+            BackArtwork(width = width)
+        }
     }
 }
 
