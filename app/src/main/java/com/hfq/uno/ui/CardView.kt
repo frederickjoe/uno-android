@@ -243,8 +243,12 @@ private fun DrawScope.drawCenterSymbol(
 }
 
 private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult) {
-    // 只有普通万能牌的迷你四色角标往中间收；+4 的角标保持原样。
-    val cornerY = if (card.type == UnoType.WILD) 0.155f else 0.125f
+    // 普通万能牌的迷你四色角标往中间收；反转牌的双箭头比较高，也往下挪一点。
+    val cornerY = when (card.type) {
+        UnoType.WILD -> 0.155f
+        UnoType.REVERSE -> 0.175f
+        else -> 0.125f
+    }
     val topLeft = Offset(size.width * 0.18f, size.height * cornerY)
     val bottomRight = Offset(size.width * 0.82f, size.height * (1f - cornerY))
     if (card.type == UnoType.WILD) {
@@ -267,8 +271,8 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
         drawReverseDrawFourCorner(topLeft, layout, rotation = 0f)
         drawReverseDrawFourCorner(bottomRight, layout, rotation = 180f)
     } else if (card.type == UnoType.REVERSE) {
-        // 反转牌的角标也用中央同一套 S 形双箭头。
-        val unit = size.width * 0.130f
+        // 反转牌的角标也用中央同一套 S 形双箭头，比中央小一号。
+        val unit = size.width * 0.108f
         drawReverseIcon(topLeft, unit)
         drawReverseIcon(bottomRight, unit)
     } else {
