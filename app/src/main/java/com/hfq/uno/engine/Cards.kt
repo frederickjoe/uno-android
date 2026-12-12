@@ -91,7 +91,7 @@ enum class UnoType {
         REVERSE -> "↺"
         DRAW_TWO -> "+2"
         DRAW_FOUR -> "+4"
-        SKIP_EVERYONE -> "↻"
+        SKIP_EVERYONE -> "⟳"
         DISCARD_ALL -> "ALL"
         WILD -> "WILD"
         WILD_DRAW_FOUR -> "+4"

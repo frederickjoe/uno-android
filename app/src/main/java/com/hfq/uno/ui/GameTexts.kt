@@ -25,7 +25,7 @@ fun cardFaceText(card: UnoCard): String = when (card.type) {
     UnoType.REVERSE -> "↺"
     UnoType.DRAW_TWO -> "+2"
     UnoType.DRAW_FOUR -> "+4"
-    UnoType.SKIP_EVERYONE -> "↻"
+    UnoType.SKIP_EVERYONE -> "⟳"
     UnoType.DISCARD_ALL -> "ALL"
     UnoType.WILD -> "WILD"
     UnoType.WILD_DRAW_FOUR -> "+4"

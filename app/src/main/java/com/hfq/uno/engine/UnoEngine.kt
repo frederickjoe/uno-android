@@ -936,8 +936,10 @@ class UnoEngine(
         p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_TEN)
         p.hand += UnoCard(UnoColor.WILD, UnoType.WILD_COLOR_ROULETTE)
         p.hand += UnoCard(colors.first(), UnoType.SKIP_EVERYONE)
-        // 放在最后，展开时整张弃同色能完整显示。
+        // 末尾额外放三张牌，方便完整检查弃同色、禁止和跳过所有人的牌面。
         p.hand += UnoCard(colors.first(), UnoType.DISCARD_ALL)
+        p.hand += UnoCard(colors.first(), UnoType.SKIP)
+        p.hand += UnoCard(colors.first(), UnoType.SKIP_EVERYONE)
         p.calledUno = false
         return true
     }

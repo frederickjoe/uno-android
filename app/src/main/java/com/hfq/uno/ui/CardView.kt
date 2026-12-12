@@ -97,7 +97,7 @@ fun UnoCardFace(
                 null
             }
             val centerText = when (frontCard.type) {
-                UnoType.SKIP_EVERYONE -> "↻" to 0.52f
+                UnoType.SKIP_EVERYONE -> "⟳" to 0.52f
                 else -> null
             }?.let { (text, factor) -> rememberCardText(text, width, factor) }
             Canvas(Modifier.fillMaxSize()) {
@@ -212,7 +212,7 @@ private fun DrawScope.drawCenterSymbol(
         UnoType.REVERSE -> drawReverseIcon(center, size.width * 0.230f)
         UnoType.DRAW_TWO -> drawDrawTwoIcon(center)
         UnoType.DRAW_FOUR -> drawDrawFourCenter(center)
-        // 中央和角标用同一个字符，避免手绘箭头和文字对不上。
+        // 中央和角标用同一个字符，开口朝右、顺时针。
         UnoType.SKIP_EVERYONE -> extraLayout?.let {
             drawOutlinedText(it, center, outline = size.width * 0.020f)
         }
@@ -252,6 +252,10 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
         // 官方弃牌的角标是一小叠牌 + 从牌扇指向牌堆的箭头。
         drawDiscardAllIcon(topLeft, size.width * 0.048f)
         drawDiscardAllIcon(bottomRight, size.width * 0.048f)
+    } else if (card.type == UnoType.SKIP_EVERYONE) {
+        // 中央和两个角标都直接用同一个 ⟳ 字符。
+        drawOutlinedText(layout, topLeft, outline = size.width * 0.010f)
+        drawOutlinedText(layout, bottomRight, outline = size.width * 0.010f)
     } else if (card.type == UnoType.REVERSE) {
         // 反转牌的角标也用中央同一套 S 形双箭头。
         val unit = size.width * 0.130f
