@@ -98,7 +98,6 @@ fun UnoCardFace(
             }
             val centerText = when (frontCard.type) {
                 UnoType.DISCARD_ALL -> "ALL" to 0.22f
-                UnoType.WILD_COLOR_ROULETTE -> "?" to 0.42f
                 else -> null
             }?.let { (text, factor) -> rememberCardText(text, width, factor) }
             Canvas(Modifier.fillMaxSize()) {
@@ -231,10 +230,8 @@ private fun DrawScope.drawCenterSymbol(
         UnoType.WILD_DRAW_TEN -> drawMiniCardCluster(center, count = 10)
 
         UnoType.WILD_COLOR_ROULETTE -> {
-            drawWildColorEllipse(center)
-            extraLayout?.let {
-                drawOutlinedText(it, center, outline = size.width * 0.018f)
-            }
+            // 官方牌面：白色大椭圆里叠四张哭脸小牌。
+            drawRouletteCluster(center, size.width * 0.255f)
         }
     }
 }
@@ -247,6 +244,10 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
     if (card.type == UnoType.WILD) {
         drawWildMiniOval(topLeft)
         drawWildMiniOval(bottomRight)
+    } else if (card.type == UnoType.WILD_COLOR_ROULETTE) {
+        // 官方颜色轮盘的角标是四张哭脸小牌叠在一起。
+        drawRouletteCluster(topLeft, size.width * 0.058f)
+        drawRouletteCluster(bottomRight, size.width * 0.058f)
     } else if (card.type == UnoType.REVERSE) {
         // 反转牌的角标也用中央同一套 S 形双箭头。
         val unit = size.width * 0.130f
@@ -603,6 +604,78 @@ private fun DrawScope.drawMiniCardCluster(center: Offset, count: Int) {
             size = Size(cardW, cardH),
             cornerRadius = radius,
             style = Stroke(outline),
+        )
+    }
+}
+
+/** 颜色轮盘中央/角标的四张哭脸小牌：黄上、红左、蓝右、绿下。 */
+private fun DrawScope.drawRouletteCluster(center: Offset, cardW: Float) {
+    val cardH = cardW * 0.80f
+    drawSadFaceCard(
+        center = Offset(center.x + cardW * 0.02f, center.y - cardH * 0.55f),
+        cardW = cardW,
+        cardH = cardH,
+        color = UnoColors.Yellow,
+        rotation = -4f,
+    )
+    drawSadFaceCard(
+        center = Offset(center.x - cardW * 0.58f, center.y + cardH * 0.02f),
+        cardW = cardW,
+        cardH = cardH,
+        color = UnoColors.Red,
+        rotation = -14f,
+    )
+    drawSadFaceCard(
+        center = Offset(center.x + cardW * 0.60f, center.y + cardH * 0.02f),
+        cardW = cardW,
+        cardH = cardH,
+        color = UnoColors.Blue,
+        rotation = 8f,
+    )
+    drawSadFaceCard(
+        center = Offset(center.x, center.y + cardH * 0.60f),
+        cardW = cardW,
+        cardH = cardH,
+        color = UnoColors.Green,
+        rotation = -2f,
+    )
+}
+
+/** 单张哭脸小牌：彩色圆角牌 + 黑描边 + 两只眼睛和下弯的嘴。 */
+private fun DrawScope.drawSadFaceCard(
+    center: Offset,
+    cardW: Float,
+    cardH: Float,
+    color: Color,
+    rotation: Float = 0f,
+) {
+    rotate(rotation, pivot = center) {
+        val topLeft = Offset(center.x - cardW / 2f, center.y - cardH / 2f)
+        val radius = CornerRadius(cardW * 0.17f)
+        drawRoundRect(color, topLeft, Size(cardW, cardH), radius)
+        drawRoundRect(
+            color = Color.Black,
+            topLeft = topLeft,
+            size = Size(cardW, cardH),
+            cornerRadius = radius,
+            style = Stroke(cardW * 0.085f, join = StrokeJoin.Round),
+        )
+        val eyeRadius = cardW * 0.055f
+        val eyeY = center.y - cardH * 0.13f
+        val eyeDx = cardW * 0.15f
+        drawCircle(Color.Black, eyeRadius, Offset(center.x - eyeDx, eyeY))
+        drawCircle(Color.Black, eyeRadius, Offset(center.x + eyeDx, eyeY))
+        val mouth = Path().apply {
+            val left = center.x - cardW * 0.20f
+            val right = center.x + cardW * 0.20f
+            val bottom = center.y + cardH * 0.20f
+            moveTo(left, bottom)
+            quadraticBezierTo(center.x, bottom - cardH * 0.20f, right, bottom)
+        }
+        drawPath(
+            mouth,
+            Color.Black,
+            style = Stroke(cardW * 0.06f, cap = StrokeCap.Round),
         )
     }
 }
