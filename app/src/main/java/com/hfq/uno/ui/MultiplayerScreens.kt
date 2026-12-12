@@ -305,27 +305,7 @@ fun MultiplayerHomeScreen(vm: MultiplayerViewModel, onBack: () -> Unit) {
                     )
 
                     SectionLabel(stringResource(R.string.mp_mode))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GameMode.entries.forEach { option ->
-                            val selected = option == mode
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) UnoColors.Gold else UnoColors.PanelLight)
-                                    .clickable { modeName = option.name },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = modeLabel(option),
-                                    color = if (selected) Color(0xFF241A00) else UnoColors.TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                )
-                            }
-                        }
-                    }
+                    ModeSwitch(selected = mode, onSelect = { modeName = it.name })
                     Text(
                         text = modeDesc(mode),
                         color = UnoColors.TextSecondary,

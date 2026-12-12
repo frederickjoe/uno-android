@@ -172,39 +172,14 @@ fun LobbyScreen(
                 }
 
                 SectionLabel(stringResource(R.string.lobby_mode))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    GameMode.entries.forEach { option ->
-                        val selected = option == mode
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (selected) UnoColors.Gold.copy(alpha = 0.16f) else UnoColors.PanelLight,
-                                )
-                                .border(
-                                    1.dp,
-                                    if (selected) UnoColors.Gold.copy(alpha = 0.7f) else Color(0x12FFFFFF),
-                                    RoundedCornerShape(10.dp),
-                                )
-                                .clickable { modeName = option.name }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = modeLabel(option),
-                                color = if (selected) UnoColors.Gold else UnoColors.TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = modeDesc(option),
-                                color = UnoColors.TextSecondary,
-                                fontSize = 9.sp,
-                                lineHeight = 12.sp,
-                            )
-                        }
-                    }
-                }
+                ModeSwitch(selected = mode, onSelect = { modeName = it.name })
+                Text(
+                    text = modeDesc(mode),
+                    color = UnoColors.TextSecondary,
+                    fontSize = 9.sp,
+                    lineHeight = 12.sp,
+                    modifier = Modifier.padding(start = 2.dp),
+                )
 
                 SectionLabel(stringResource(R.string.lobby_players))
                 StepSetting(
