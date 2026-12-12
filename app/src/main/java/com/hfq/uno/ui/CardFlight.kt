@@ -16,22 +16,41 @@ data class CardFlightUi(
     val card: UnoCard? = null,
     val count: Int = 1,
     val cardIndex: Int = -1,
+    /** 连续摸多张时每张用更短的飞行时间。 */
+    val quick: Boolean = false,
 )
 
 object CardFlightTiming {
     const val PLAY_MS = 620L
     const val DRAW_MS = 520L
+    const val DRAW_CHAIN_MS = 240L
 
     fun durationMs(flight: CardFlightUi): Long = when (flight.kind) {
         FlightKind.PLAY -> PLAY_MS
-        FlightKind.DRAW -> DRAW_MS + (flight.count.coerceAtLeast(1) - 1).coerceAtMost(5) * 45L
+        FlightKind.DRAW -> if (flight.quick) DRAW_CHAIN_MS else DRAW_MS
     }
 }
 
 /**
  * 从新产生的引擎事件推导飞行动画。出牌飞向中央，摸牌/罚抽从牌堆飞向目标座位。
+ * 一次摸多张时拆成多个 flight，排队后就会一张张飞过去。
  */
 fun flightsFromEvents(events: List<UnoEvent>, nextId: () -> Long): List<CardFlightUi> = buildList {
+    fun addDraws(seat: Int, count: Int) {
+        val total = count.coerceAtLeast(1)
+        repeat(total) {
+            add(
+                CardFlightUi(
+                    id = nextId(),
+                    kind = FlightKind.DRAW,
+                    seat = seat,
+                    count = 1,
+                    quick = total > 1,
+                ),
+            )
+        }
+    }
+
     events.forEach { event ->
         when (event) {
             is UnoEvent.Played -> add(
@@ -44,23 +63,11 @@ fun flightsFromEvents(events: List<UnoEvent>, nextId: () -> Long): List<CardFlig
                 ),
             )
 
-            is UnoEvent.Drew -> add(
-                CardFlightUi(
-                    id = nextId(),
-                    kind = FlightKind.DRAW,
-                    seat = event.seat,
-                    count = event.count.coerceAtLeast(1),
-                ),
-            )
+            is UnoEvent.Drew -> addDraws(event.seat, event.count)
 
-            is UnoEvent.UnoCaught -> add(
-                CardFlightUi(
-                    id = nextId(),
-                    kind = FlightKind.DRAW,
-                    seat = event.target,
-                    count = event.penalty.coerceAtLeast(1),
-                ),
-            )
+            is UnoEvent.UnoCaught -> addDraws(event.target, event.penalty)
+
+            is UnoEvent.RouletteResult -> addDraws(event.seat, event.count)
 
             else -> Unit
         }

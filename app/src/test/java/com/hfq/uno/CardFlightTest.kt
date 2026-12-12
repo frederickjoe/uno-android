@@ -23,18 +23,42 @@ class CardFlightTest {
                 UnoEvent.UnoCaught(catcher = 0, target = 1, penalty = 2),
             ),
         ) { ++id }
-        assertEquals(3, flights.size)
+        // 1 张出牌 + 2 张摸牌 + 2 张抢喊罚抽，多张摸牌拆成一张一个 flight。
+        assertEquals(5, flights.size)
         assertEquals(FlightKind.PLAY, flights[0].kind)
         assertEquals(3, flights[0].seat)
         assertEquals(card, flights[0].card)
         assertEquals(2, flights[0].cardIndex)
         assertEquals(FlightKind.DRAW, flights[1].kind)
         assertEquals(1, flights[1].seat)
-        assertEquals(2, flights[1].count)
+        assertEquals(1, flights[1].count)
+        assertTrue(flights[1].quick)
         assertEquals(FlightKind.DRAW, flights[2].kind)
         assertEquals(1, flights[2].seat)
-        assertTrue(CardFlightTiming.durationMs(flights[0]) > 0)
-        assertTrue(CardFlightTiming.durationMs(flights[2]) >= CardFlightTiming.DRAW_MS)
+        assertTrue(flights[2].quick)
+        assertEquals(FlightKind.DRAW, flights[3].kind)
+        assertEquals(1, flights[3].seat)
+        assertTrue(flights[3].quick)
+        assertEquals(FlightKind.DRAW, flights[4].kind)
+        assertTrue(flights[4].quick)
+        assertEquals(CardFlightTiming.PLAY_MS, CardFlightTiming.durationMs(flights[0]))
+        assertEquals(CardFlightTiming.DRAW_CHAIN_MS, CardFlightTiming.durationMs(flights[2]))
+    }
+
+    @Test
+    fun singleDrawUsesNormalDurationAndRouletteSplits() {
+        var id = 0L
+        val flights = flightsFromEvents(
+            listOf(
+                UnoEvent.Drew(seat = 2, count = 1),
+                UnoEvent.RouletteResult(seat = 2, color = UnoColor.RED, count = 3),
+            ),
+        ) { ++id }
+        assertEquals(4, flights.size)
+        assertEquals(false, flights[0].quick)
+        assertEquals(CardFlightTiming.DRAW_MS, CardFlightTiming.durationMs(flights[0]))
+        assertTrue(flights.drop(1).all { it.quick })
+        assertTrue(flights.drop(1).all { it.seat == 2 })
     }
 
     @Test

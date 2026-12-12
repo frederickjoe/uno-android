@@ -908,7 +908,27 @@ fun MiniCardBack(
     ) {
         if (detailed) {
             BackArtwork(width = width, compact = true)
+        } else {
+            // 叠在下面的牌虽然只露出左侧一条，也画出同样的黑框 + 牌底色。
+            CardBackEdge()
         }
+    }
+}
+
+/** 叠牌时露出的牌背边缘：只画外框和内层底色，不画椭圆和字标，避免每张牌都做文字测量。 */
+@Composable
+private fun CardBackEdge() {
+    val mercy = LocalNoMercy.current
+    Canvas(Modifier.fillMaxSize()) {
+        val margin = size.width * 0.055f
+        val radius = CornerRadius(size.width * 0.075f)
+        drawRect(if (mercy) Color(0xFF08080A) else UnoColors.CardWhite)
+        drawRoundRect(
+            color = if (mercy) Color(0xFF4C0B12) else UnoColors.CardBack,
+            topLeft = Offset(margin, margin),
+            size = Size(size.width - margin * 2f, size.height - margin * 2f),
+            cornerRadius = radius,
+        )
     }
 }
 
