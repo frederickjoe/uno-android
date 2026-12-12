@@ -246,7 +246,7 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
     // 普通万能牌的迷你四色角标往中间收；反转牌的双箭头比较高，也往下挪一点。
     val cornerY = when (card.type) {
         UnoType.WILD -> 0.155f
-        UnoType.REVERSE -> 0.175f
+        UnoType.REVERSE -> 0.145f
         else -> 0.125f
     }
     val topLeft = Offset(size.width * 0.18f, size.height * cornerY)
