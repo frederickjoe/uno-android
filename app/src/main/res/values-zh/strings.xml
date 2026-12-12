@@ -124,6 +124,10 @@
     <string name="game_swap_title">和谁交换手牌…</string>
     <string name="game_roulette_title">选择一个颜色，%1$s 要一直摸到它为止</string>
     <string name="game_roulette_self">选择一个颜色，你要一直摸到它为止</string>
+    <string name="game_roulette_name">颜色轮盘</string>
+    <string name="game_roulette_badge">摸到为止</string>
+    <string name="game_roulette_from">%1$s 对你打出了颜色轮盘！</string>
+    <string name="game_roulette_hint">选一个颜色，你会一直摸到它出现；摸到的牌都会进你的手牌，之后的出牌颜色也由它决定。</string>
     <string name="game_roulette_waiting">等待 %1$s 选择颜色…</string>
     <string name="game_swap_waiting">等待 %1$s 选择换牌对象…</string>
     <string name="game_eliminated">已淘汰</string>

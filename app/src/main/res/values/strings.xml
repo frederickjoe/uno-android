@@ -124,6 +124,10 @@
     <string name="game_swap_title">Swap hands with…</string>
     <string name="game_roulette_title">Pick the color %1$s must draw until they get</string>
     <string name="game_roulette_self">Pick a color — you draw until it shows up</string>
+    <string name="game_roulette_name">Color Roulette</string>
+    <string name="game_roulette_badge">Draw until it appears</string>
+    <string name="game_roulette_from">%1$s played Color Roulette on you!</string>
+    <string name="game_roulette_hint">Pick a color. You\'ll draw until it appears; every drawn card goes to your hand, and that color continues the game.</string>
     <string name="game_roulette_waiting">Waiting for %1$s to pick a color…</string>
     <string name="game_swap_waiting">Waiting for %1$s to choose who to swap hands with…</string>
     <string name="game_eliminated">Out</string>

@@ -1790,6 +1790,8 @@ private fun SwapSheet(ui: GameUi, onPick: (Int) -> Unit) {
 
 @Composable
 private fun RouletteSheet(ui: GameUi, onPick: (UnoColor) -> Unit) {
+    val sourceName = ui.players.firstOrNull { it.seat == ui.rouletteSourceSeat }?.name.orEmpty()
+    val mercy = ui.noMercy
     Column(
         Modifier
             .fillMaxWidth()
@@ -1798,42 +1800,114 @@ private fun RouletteSheet(ui: GameUi, onPick: (UnoColor) -> Unit) {
             .clip(RoundedCornerShape(20.dp))
             .background(UnoColors.Panel)
             .border(2.dp, UnoColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // 四色小轮盘，和挑战面板的圆点图标同样大小。
+            val wheel = listOf(
+                UnoColor.RED,
+                UnoColor.YELLOW,
+                UnoColor.GREEN,
+                UnoColor.BLUE,
+                UnoColor.RED,
+            ).map { color ->
+                val base = unoColor(color)
+                if (mercy) darken(base, 0.82f) else base
+            }
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(Brush.sweepGradient(wheel))
+                    .border(1.5.dp, Color(0xAAFFFFFF), CircleShape),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.game_roulette_name),
+                color = UnoColors.Gold,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Black,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = stringResource(R.string.game_roulette_badge),
+                color = UnoColors.Danger,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.height(5.dp))
         Text(
-            text = stringResource(R.string.game_roulette_self),
-            color = UnoColors.Gold,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Black,
+            text = stringResource(R.string.game_roulette_from, sourceName),
+            color = UnoColors.TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = stringResource(R.string.game_roulette_hint),
+            color = UnoColors.TextSecondary,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+        )
+        Spacer(Modifier.height(8.dp))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             UnoColor.playableColors.forEach { color ->
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(UnoColors.PanelLight)
-                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
-                        .clickable { onPick(color) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        ColorDot(color, 16.dp)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = colorName(color),
-                            color = UnoColors.TextPrimary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
+                RouletteColorChip(
+                    color = color,
+                    mercy = mercy,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onPick(color) },
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun RouletteColorChip(
+    color: UnoColor,
+    mercy: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val base = unoColor(color)
+    val fill = if (mercy) {
+        Brush.radialGradient(listOf(darken(base, 0.86f), darken(base, 0.46f)))
+    } else {
+        androidx.compose.ui.graphics.SolidColor(base)
+    }
+    Box(
+        modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(UnoColors.PanelLight)
+            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(fill)
+                    .border(
+                        1.5.dp,
+                        if (mercy) Color(0x66FFFFFF) else Color(0xAAFFFFFF),
+                        CircleShape,
+                    ),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = colorName(color),
+                color = UnoColors.TextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
