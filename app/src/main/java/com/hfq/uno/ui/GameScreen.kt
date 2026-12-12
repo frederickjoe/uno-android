@@ -517,7 +517,7 @@ fun GameScreen(
                     val card = ui.myHand.getOrNull(index)
                     if (card == null) {
                         selectedIndex = -1
-                    } else if (card.isWild) {
+                    } else if (card.isWild && card.type != UnoType.WILD_COLOR_ROULETTE) {
                         wildIndex = index
                     } else {
                         onPlayCard(index, null)

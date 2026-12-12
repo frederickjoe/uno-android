@@ -433,7 +433,9 @@ class UnoEngine(
         val card = p.hand[cardIndex]
         if (!canPlay(seat, card)) return ActionResult.fail(PlayError.INVALID_CARD)
         if (mustCallUnoBeforePlaying(seat)) return ActionResult.fail(PlayError.MUST_CALL_UNO)
-        if (card.isWild && (chosenColor == null || chosenColor.isWild)) {
+        // 颜色轮盘由下家选色，出牌者不需要先选。
+        val needsChosenColor = card.isWild && card.type != UnoType.WILD_COLOR_ROULETTE
+        if (needsChosenColor && (chosenColor == null || chosenColor.isWild)) {
             return ActionResult.fail(PlayError.NEED_COLOR)
         }
 
@@ -442,9 +444,13 @@ class UnoEngine(
         discardPile += card
         afterDrawSeat = -1
         afterDrawCardIndex = -1
-        currentColor = if (card.isWild) chosenColor!! else card.color
-        events += UnoEvent.Played(seat, card, chosenColor.takeIf { card.isWild }, cardIndex)
-        if (card.isWild) events += UnoEvent.WildColor(seat, currentColor)
+        currentColor = when {
+            card.type == UnoType.WILD_COLOR_ROULETTE -> currentColor
+            card.isWild -> chosenColor!!
+            else -> card.color
+        }
+        events += UnoEvent.Played(seat, card, chosenColor.takeIf { needsChosenColor }, cardIndex)
+        if (needsChosenColor) events += UnoEvent.WildColor(seat, currentColor)
 
         if (p.hand.size == 1) {
             p.calledUno = false
@@ -731,6 +737,8 @@ class UnoEngine(
         if (rouletteSeat != seat) return ActionResult.fail(PlayError.CHOICE_PENDING)
         if (color.isWild) return ActionResult.fail(PlayError.NEED_COLOR)
         val p = players.getOrNull(seat) ?: return ActionResult.fail(PlayError.INVALID_CARD)
+        // 下家选的这个颜色也会成为后续出牌的颜色。
+        currentColor = color
         val revealed = ArrayList<UnoCard>()
         var guard = 0
         while (guard++ < 500) {
@@ -743,6 +751,7 @@ class UnoEngine(
         if (p.hand.size != 1) p.calledUno = false
         rouletteSeat = -1
         rouletteSourceSeat = -1
+        events += UnoEvent.WildColor(seat, color)
         events += UnoEvent.RouletteResult(seat, color, revealed.size)
         val eliminated = checkMercy(seat)
         if (eliminated && phase == RoundPhase.ROUND_OVER) return ActionResult.OK

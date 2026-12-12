@@ -13,6 +13,7 @@ import com.hfq.uno.engine.isNoMercyPenaltyCard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -150,11 +151,16 @@ class NoMercyTest {
             UnoCard(UnoColor.WILD, UnoType.WILD_COLOR_ROULETTE),
             UnoCard(color, UnoType.NUMBER, 1),
         )
-        assertTrue(e.playCard(seat, 0, UnoColor.BLUE).ok)
+        // 出牌者不需要选色，颜色由下家决定。
+        assertTrue(e.playCard(seat, 0).ok)
+        assertEquals(color, e.currentColor)
         assertEquals(target, e.rouletteSeat)
         assertEquals(seat, e.rouletteSourceSeat)
+        val played = e.events.filterIsInstance<UnoEvent.Played>().last()
+        assertNull(played.chosenColor)
         val before = e.players[target].hand.size
         assertTrue(e.chooseRouletteColor(target, UnoColor.RED).ok)
+        assertEquals(UnoColor.RED, e.currentColor)
         assertEquals(-1, e.rouletteSeat)
         val event = e.events.filterIsInstance<UnoEvent.RouletteResult>().last()
         assertTrue(event.count >= 1)
