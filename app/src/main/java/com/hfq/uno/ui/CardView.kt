@@ -97,9 +97,6 @@ fun UnoCardFace(
                 null
             }
             val centerText = when (frontCard.type) {
-                UnoType.DRAW_FOUR -> "+4" to 0.40f
-                UnoType.WILD_DRAW_SIX -> "+6" to 0.40f
-                UnoType.WILD_DRAW_TEN -> "+10" to 0.32f
                 UnoType.DISCARD_ALL -> "ALL" to 0.22f
                 UnoType.WILD_COLOR_ROULETTE -> "?" to 0.42f
                 else -> null
@@ -230,9 +227,8 @@ private fun DrawScope.drawCenterSymbol(
             drawReverseIcon(center, size.width * 0.128f)
         }
 
-        UnoType.WILD_DRAW_SIX, UnoType.WILD_DRAW_TEN -> extraLayout?.let {
-            drawOutlinedText(it, center, outline = size.width * 0.020f)
-        }
+        UnoType.WILD_DRAW_SIX -> drawMiniCardCluster(center, count = 6)
+        UnoType.WILD_DRAW_TEN -> drawMiniCardCluster(center, count = 10)
 
         UnoType.WILD_COLOR_ROULETTE -> {
             drawWildColorEllipse(center)
@@ -563,6 +559,43 @@ private fun DrawScope.drawDrawFourCenter(center: Offset) {
     pieces.forEach { (color, dx, dy) ->
         val c = Offset(center.x + size.width * dx, center.y + size.height * dy)
         val topLeft = Offset(c.x - cardW / 2f, c.y - cardH / 2f)
+        drawRoundRect(color, topLeft, Size(cardW, cardH), radius)
+        drawRoundRect(
+            color = Color.Black,
+            topLeft = topLeft,
+            size = Size(cardW, cardH),
+            cornerRadius = radius,
+            style = Stroke(outline),
+        )
+    }
+}
+
+/**
+ * 万能 +6 / +10 的中央图案：按数量摆出对应张数的彩色小牌。
+ * 6 张排成 3×2，10 张排成 5×2；牌再小也保持可辨认的颜色块。
+ */
+private fun DrawScope.drawMiniCardCluster(center: Offset, count: Int) {
+    val columns = if (count <= 6) 3 else 5
+    val rows = (count + columns - 1) / columns
+    val cardW = size.width * if (count <= 6) 0.100f else 0.068f
+    val cardH = size.height * if (count <= 6) 0.155f else 0.105f
+    val gapX = size.width * if (count <= 6) 0.022f else 0.014f
+    val gapY = size.height * if (count <= 6) 0.030f else 0.022f
+    val radius = CornerRadius(cardW * 0.18f)
+    val outline = (size.width * 0.008f).coerceAtLeast(1f)
+    val totalW = columns * cardW + (columns - 1) * gapX
+    val totalH = rows * cardH + (rows - 1) * gapY
+    val startX = center.x - totalW / 2f
+    val startY = center.y - totalH / 2f
+    val palette = listOf(UnoColors.Red, UnoColors.Blue, UnoColors.Yellow, UnoColors.Green)
+    repeat(count) { index ->
+        val col = index % columns
+        val row = index / columns
+        val topLeft = Offset(
+            startX + col * (cardW + gapX),
+            startY + row * (cardH + gapY),
+        )
+        val color = palette[index % palette.size]
         drawRoundRect(color, topLeft, Size(cardW, cardH), radius)
         drawRoundRect(
             color = Color.Black,
