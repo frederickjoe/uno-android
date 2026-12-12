@@ -1,10 +1,13 @@
 package com.hfq.uno
 
+import com.hfq.uno.engine.BotAction
+import com.hfq.uno.engine.Difficulty
 import com.hfq.uno.engine.GameMode
 import com.hfq.uno.engine.RoundPhase
 import com.hfq.uno.engine.UnoCard
 import com.hfq.uno.engine.UnoColor
 import com.hfq.uno.engine.UnoConfig
+import com.hfq.uno.engine.UnoBot
 import com.hfq.uno.engine.UnoEngine
 import com.hfq.uno.engine.UnoEvent
 import com.hfq.uno.engine.UnoType
@@ -16,6 +19,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 /** Show'em No Mercy：牌堆构成、罚抽链、跳过所有人、弃同色、7/0 与 25 张淘汰。 */
 class NoMercyTest {
@@ -189,6 +193,97 @@ class NoMercyTest {
         assertTrue(e.playCard(seat, 1, UnoColor.RED).ok)
         assertEquals(10, e.pendingDraw)
         assertEquals(e.nextSeat(seat), e.currentSeat)
+    }
+
+
+
+    @Test
+    fun botAvoidsZeroWhenTheIncomingHandIsBigger() {
+        val e = engine(2)
+        val seat = e.currentSeat
+        val other = e.nextSeat(seat)
+        val color = e.currentColor
+        e.give(seat, UnoCard(color, UnoType.NUMBER, 0), UnoCard(color, UnoType.NUMBER, 1))
+        e.players[other].hand.clear()
+        repeat(5) { e.players[other].hand += UnoCard(UnoColor.RED, UnoType.NUMBER, 2) }
+
+        val action = UnoBot(Difficulty.NORMAL, Random(5)).decide(e, seat)
+        assertTrue(action is BotAction.Play)
+        assertTrue((action as BotAction.Play).index != 0)
+    }
+
+    @Test
+    fun botAvoidsBadSevenSwapWhenEveryoneHasMoreCards() {
+        val e = engine(2)
+        val seat = e.currentSeat
+        val other = e.nextSeat(seat)
+        val color = e.currentColor
+        e.give(seat, UnoCard(color, UnoType.NUMBER, 7), UnoCard(color, UnoType.NUMBER, 1))
+        e.players[other].hand.clear()
+        repeat(5) { e.players[other].hand += UnoCard(UnoColor.RED, UnoType.NUMBER, 2) }
+
+        val action = UnoBot(Difficulty.NORMAL, Random(3)).decide(e, seat)
+        assertTrue(action is BotAction.Play)
+        assertTrue((action as BotAction.Play).index != 0)
+    }
+
+    @Test
+    fun botDrawsInsteadOfBadSevenWhenItIsTheOnlyPlayable() {
+        val e = engine(2)
+        val seat = e.currentSeat
+        val other = e.nextSeat(seat)
+        val color = e.currentColor
+        val otherColor = UnoColor.playableColors.first { it != color }
+        e.give(seat, UnoCard(color, UnoType.NUMBER, 7), UnoCard(otherColor, UnoType.SKIP))
+        e.players[other].hand.clear()
+        repeat(5) { e.players[other].hand += UnoCard(UnoColor.RED, UnoType.NUMBER, 2) }
+
+        val action = UnoBot(Difficulty.NORMAL, Random(3)).decide(e, seat)
+        assertEquals(BotAction.Draw, action)
+    }
+
+    @Test
+    fun botAvoidsTwoPlayerReverseDrawFourWithoutEscape() {
+        val e = engine(2)
+        val seat = e.currentSeat
+        val other = e.nextSeat(seat)
+        val color = e.currentColor
+        val otherColor = UnoColor.playableColors.first { it != color }
+        e.give(
+            seat,
+            UnoCard(UnoColor.WILD, UnoType.WILD_REVERSE_DRAW_FOUR),
+            UnoCard(otherColor, UnoType.SKIP),
+        )
+        e.players[other].hand.clear()
+        repeat(5) { e.players[other].hand += UnoCard(UnoColor.RED, UnoType.NUMBER, 2) }
+
+        val action = UnoBot(Difficulty.NORMAL, Random(4)).decide(e, seat)
+        assertEquals(BotAction.Draw, action)
+    }
+
+    @Test
+    fun botAlwaysStacksBackSelfInflictedReversePenalty() {
+        val e = engine(2)
+        val seat = e.currentSeat
+        val other = e.nextSeat(seat)
+        val color = e.currentColor
+        e.give(
+            seat,
+            UnoCard(UnoColor.WILD, UnoType.WILD_REVERSE_DRAW_FOUR),
+            UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_SIX),
+            UnoCard(color, UnoType.NUMBER, 1),
+        )
+        e.players[other].hand.clear()
+        repeat(5) { e.players[other].hand += UnoCard(UnoColor.RED, UnoType.NUMBER, 2) }
+
+        assertTrue(e.playCard(seat, 0, UnoColor.RED).ok)
+        assertEquals(4, e.pendingDraw)
+        assertEquals(seat, e.currentSeat)
+
+        val action = UnoBot(Difficulty.NORMAL, Random(9)).decide(e, seat)
+        assertTrue(action is BotAction.Play)
+        val index = (action as BotAction.Play).index
+        assertEquals(UnoType.WILD_DRAW_SIX, e.players[seat].hand[index].type)
     }
 
     @Test

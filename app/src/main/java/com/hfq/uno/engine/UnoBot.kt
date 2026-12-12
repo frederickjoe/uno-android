@@ -20,14 +20,21 @@ class UnoBot(
         val hand = engine.players.getOrNull(seat)?.hand ?: return BotAction.Draw
         // 罚抽链：能接 +2/+4 就大概率接，接不住或不想接就摸走累计罚抽。
         if (engine.pendingDraw > 0) {
+            val twoPlayer = engine.players.count { !it.out } == 2
+            // 两人局里万能反转 +4 不但不能把罚抽推给对手，还会继续留在自己头上。
             val options = engine.playableIndices(seat).toList()
+                .filter { i -> !twoPlayer || hand[i].type != UnoType.WILD_REVERSE_DRAW_FOUR }
             if (options.isEmpty()) return BotAction.Draw
             val chance = when (difficulty) {
                 Difficulty.EASY -> 0.55
                 Difficulty.NORMAL -> 0.85
                 Difficulty.HARD -> 0.97
             }
-            if (random.nextDouble() > chance) return BotAction.Draw
+            // 两人局自己打出的反转 +4，如果能接就一定要接回去，否则就白摸 4 张。
+            val selfInflicted = twoPlayer &&
+                (engine.events.lastOrNull() as? UnoEvent.PenaltyPlayed)
+                    ?.let { it.source == seat && it.target == seat } == true
+            if (!selfInflicted && random.nextDouble() > chance) return BotAction.Draw
             // 优先用面值最小的抽牌牌接，把大牌留到关键时候。
             val index = options.minByOrNull { i -> hand[i].type.drawValue } ?: return BotAction.Draw
             return BotAction.Play(index, colorFor(hand, index, engine.currentColor))
@@ -43,8 +50,13 @@ class UnoBot(
             return BotAction.Pass
         }
 
-        val playable = engine.playableIndices(seat).toList()
+        var playable = engine.playableIndices(seat).toList()
         if (playable.isEmpty()) return BotAction.Draw
+        if (engine.noMercy) {
+            playable = playable.filterNot { isBadMercyPlay(engine, seat, it, hand) }
+            // 只剩会亏本的 7 / 反转 +4 时，先摸牌试试，别主动把自己换进更大的手牌或罚抽。
+            if (playable.isEmpty()) return BotAction.Draw
+        }
 
         if (difficulty == Difficulty.EASY) {
             val index = playable.random(random)
@@ -95,6 +107,49 @@ class UnoBot(
         Difficulty.EASY -> random.nextDouble() < 0.18
         Difficulty.NORMAL -> random.nextDouble() < 0.36
         Difficulty.HARD -> random.nextDouble() < 0.55
+    }
+
+    /**
+     * No Mercy 里会让自己吃亏的出牌：
+     * - 7：没有比自己手牌更少的玩家时，换牌只会持平或变多。
+     * - 两人局万能反转 +4：罚抽会回到自己，除非手里还有 +4/+6/+10 能接回去。
+     * 最后一张牌除外，打出去直接赢。
+     */
+    private fun isBadMercyPlay(
+        engine: UnoEngine,
+        seat: Int,
+        index: Int,
+        hand: List<UnoCard>,
+    ): Boolean {
+        val card = hand.getOrNull(index) ?: return true
+        if (hand.size == 1) return false
+        val active = engine.players.count { !it.out }
+        if (active == 2 && card.type == UnoType.WILD_REVERSE_DRAW_FOUR) {
+            val hasEscape = hand.indices.any { i ->
+                i != index &&
+                    hand[i].type.isDrawCard &&
+                    hand[i].type != UnoType.WILD_REVERSE_DRAW_FOUR &&
+                    hand[i].type.drawValue >= 4
+            }
+            return !hasEscape
+        }
+        if (card.type == UnoType.NUMBER && card.number == 0) {
+            // 0 会把上家的整手牌换给自己；如果换过来的牌更多，就别打。
+            val active = engine.players.filter { !it.out }.sortedBy { it.seat }
+            val n = active.size
+            val idx = active.indexOfFirst { it.seat == seat }
+            if (n > 1 && idx >= 0) {
+                val prevIdx = if (engine.direction > 0) (idx - 1 + n) % n else (idx + 1) % n
+                return active[prevIdx].hand.size >= hand.size
+            }
+        }
+        if (card.type == UnoType.NUMBER && card.number == 7) {
+            val minOther = engine.players.asSequence()
+                .filter { !it.out && it.seat != seat }
+                .minOfOrNull { it.hand.size } ?: return false
+            return minOther >= hand.size
+        }
+        return false
     }
 
     private fun colorFor(hand: List<UnoCard>, index: Int, fallback: UnoColor): UnoColor? {
