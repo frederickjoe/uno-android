@@ -86,10 +86,16 @@ fun UnoCardFace(
             CardBack(width)
         } else {
             val cornerText = cardCornerText(frontCard)
+            val reverseDrawFour = frontCard.type == UnoType.WILD_REVERSE_DRAW_FOUR
             val cornerLayout = rememberCardText(
                 cornerText,
                 width,
-                if (cornerText.length >= 3) 0.115f else 0.17f,
+                when {
+                    reverseDrawFour -> 0.115f
+                    cornerText.length >= 3 -> 0.115f
+                    else -> 0.17f
+                },
+                if (reverseDrawFour) FontWeight.Medium else FontWeight.Black,
             )
             val numberLayout = if (frontCard.type == UnoType.NUMBER) {
                 rememberCardText(frontCard.number.toString(), width, 0.48f)
@@ -256,6 +262,10 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
         // 中央和两个角标都直接用同一个 ⟳ 字符。
         drawOutlinedText(layout, topLeft, outline = size.width * 0.010f)
         drawOutlinedText(layout, bottomRight, outline = size.width * 0.010f)
+    } else if (card.type == UnoType.WILD_REVERSE_DRAW_FOUR) {
+        // 万能反转 +4：小 +4 左边加一个反转双箭头。
+        drawReverseDrawFourCorner(topLeft, layout, rotation = 0f)
+        drawReverseDrawFourCorner(bottomRight, layout, rotation = 180f)
     } else if (card.type == UnoType.REVERSE) {
         // 反转牌的角标也用中央同一套 S 形双箭头。
         val unit = size.width * 0.130f
@@ -264,6 +274,27 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
     } else {
         drawOutlinedText(layout, topLeft, outline = size.width * 0.010f)
         drawOutlinedText(layout, bottomRight, outline = size.width * 0.010f, rotation = 180f)
+    }
+}
+
+/** 万能反转 +4 的角标：左侧反转双箭头 + 更细更小的 +4。 */
+private fun DrawScope.drawReverseDrawFourCorner(
+    center: Offset,
+    layout: TextLayoutResult,
+    rotation: Float,
+) {
+    rotate(rotation, pivot = center) {
+        val unit = size.width * 0.080f
+        // 双箭头路径的横向范围约为 -0.306u..0.612u。
+        val iconW = unit * 0.918f
+        val gap = size.width * 0.010f
+        val textW = layout.size.width.toFloat()
+        val totalW = iconW + gap + textW
+        val left = center.x - totalW / 2f
+        val iconCenter = Offset(left + unit * 0.306f, center.y)
+        val textCenter = Offset(left + iconW + gap + textW / 2f, center.y)
+        drawReverseIcon(iconCenter, unit, outlineScale = 0.10f)
+        drawOutlinedText(layout, textCenter, outline = size.width * 0.008f)
     }
 }
 
@@ -933,14 +964,19 @@ private fun CardBackEdge() {
 }
 
 @Composable
-internal fun rememberCardText(text: String, width: Dp, factor: Float): TextLayoutResult {
+internal fun rememberCardText(
+    text: String,
+    width: Dp,
+    factor: Float,
+    weight: FontWeight = FontWeight.Black,
+): TextLayoutResult {
     val measurer = rememberTextMeasurer()
-    return remember(text, width, factor, measurer) {
+    return remember(text, width, factor, weight, measurer) {
         measurer.measure(
             text = AnnotatedString(text),
             style = TextStyle(
                 fontSize = (width.value * factor).sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = weight,
                 fontFamily = FontFamily.SansSerif,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),
