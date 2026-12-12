@@ -899,7 +899,7 @@ fun MiniCardBack(
                 } else {
                     Modifier.border(
                         0.9.dp,
-                        if (mercy) Color(0xFF55555F) else Color(0xF2FFFFFF),
+                        if (mercy) Color(0xFF08080A) else Color(0xF2FFFFFF),
                         shape,
                     )
                 },
