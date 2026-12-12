@@ -331,7 +331,8 @@ private fun UnoLogo(mercy: Boolean) {
     // 主界面 logo 直接复用牌背；切到毫不留情时同步换成 NO MERCY 牌背。
     val width = 78.dp
     val height = 104.dp
-    val shape = RoundedCornerShape(16.dp)
+    // 和 UnoCardFace 的牌背完全一致：圆角半径 = 宽度 * 0.115。
+    val shape = RoundedCornerShape((width.value * 0.115f).dp)
     Box(
         Modifier
             .size(width = width, height = height)
