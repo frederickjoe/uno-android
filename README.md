@@ -47,6 +47,14 @@
   <img src="docs/screenshots/round-over.png" width="240" alt="本局结束">
 </p>
 
+**毫不留情（No Mercy）模式**
+
+<p align="center">
+  <img src="docs/screenshots/no-mercy-lobby.png" width="240" alt="毫不留情模式大厅">
+  <img src="docs/screenshots/no-mercy-game.png" width="240" alt="No Mercy 牌桌与特殊牌">
+  <img src="docs/screenshots/no-mercy-roulette.png" width="240" alt="颜色轮盘">
+</p>
+
 ## 构建与测试
 
 环境要求：JDK 17、Android SDK 35、Gradle 8.9（项目没有 `gradlew` wrapper）。
@@ -63,7 +71,7 @@ export BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0
 ```bash
 cd <项目根目录>
 
-# 46 个单元测试
+# 52 个单元测试
 $GRADLE -p . testDebugUnitTest --console=plain
 
 # Debug APK
