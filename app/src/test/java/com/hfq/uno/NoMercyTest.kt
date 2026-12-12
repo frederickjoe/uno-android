@@ -74,13 +74,63 @@ class NoMercyTest {
         assertEquals(2, e.pendingDrawValue)
         assertEquals(target, e.currentSeat)
 
-        e.give(target, UnoCard(UnoColor.GREEN, UnoType.DRAW_FOUR), UnoCard(UnoColor.GREEN, UnoType.NUMBER, 2))
+        e.give(target, UnoCard(color, UnoType.DRAW_FOUR), UnoCard(UnoColor.GREEN, UnoType.NUMBER, 2))
         val playable = e.playableIndices(target)
         assertTrue(playable.contains(0))
         assertTrue(e.playCard(target, 0).ok)
         assertEquals(6, e.pendingDraw)
         assertEquals(4, e.pendingDrawValue)
         assertEquals(e.nextSeat(target), e.currentSeat)
+    }
+
+    @Test
+    fun coloredDrawFourCannotStackOnDifferentColorDrawTwo() {
+        val e = engine(3)
+        val seat = e.currentSeat
+        val target = e.nextSeat(seat)
+        val color = e.currentColor
+        val other = UnoColor.playableColors.first { it != color }
+        e.give(seat, UnoCard(color, UnoType.DRAW_TWO), UnoCard(color, UnoType.NUMBER, 1))
+        assertTrue(e.playCard(seat, 0).ok)
+
+        e.give(target, UnoCard(other, UnoType.DRAW_FOUR), UnoCard(other, UnoType.NUMBER, 2))
+        val plusFour = e.players[target].hand[0]
+        assertFalse(e.playableIndices(target).contains(0))
+        assertFalse(e.canPlay(target, plusFour))
+        assertFalse(e.playCard(target, 0).ok)
+        assertEquals(2, e.pendingDraw)
+    }
+
+    @Test
+    fun wildDrawSixStillStacksOnDifferentColorDrawTwo() {
+        val e = engine(3)
+        val seat = e.currentSeat
+        val target = e.nextSeat(seat)
+        val color = e.currentColor
+        e.give(seat, UnoCard(color, UnoType.DRAW_TWO), UnoCard(color, UnoType.NUMBER, 1))
+        assertTrue(e.playCard(seat, 0).ok)
+
+        e.give(target, UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_SIX), UnoCard(color, UnoType.NUMBER, 2))
+        assertTrue(e.playableIndices(target).contains(0))
+        assertTrue(e.playCard(target, 0, UnoColor.BLUE).ok)
+        assertEquals(8, e.pendingDraw)
+        assertEquals(6, e.pendingDrawValue)
+    }
+
+    @Test
+    fun coloredDrawFourCanStackOnSameTypeInAnotherColor() {
+        val e = engine(3)
+        val seat = e.currentSeat
+        val target = e.nextSeat(seat)
+        val color = e.currentColor
+        val other = UnoColor.playableColors.first { it != color }
+        e.give(seat, UnoCard(color, UnoType.DRAW_FOUR), UnoCard(color, UnoType.NUMBER, 1))
+        assertTrue(e.playCard(seat, 0).ok)
+
+        e.give(target, UnoCard(other, UnoType.DRAW_FOUR), UnoCard(other, UnoType.NUMBER, 2))
+        assertTrue(e.playableIndices(target).contains(0))
+        assertTrue(e.playCard(target, 0).ok)
+        assertEquals(8, e.pendingDraw)
     }
 
     @Test
@@ -259,6 +309,59 @@ class NoMercyTest {
 
         val action = UnoBot(Difficulty.NORMAL, Random(4)).decide(e, seat)
         assertEquals(BotAction.Draw, action)
+    }
+
+    @Test
+    fun botAvoidsReverseDrawFourWhenOnlyColoredEscapeDoesNotMatch() {
+        val e = engine(2)
+        val seat = e.currentSeat
+        val other = e.nextSeat(seat)
+        val color = e.currentColor
+        val escapeColor = UnoColor.playableColors.first { it != color }
+        val decoyColor = UnoColor.playableColors.first { it != color && it != escapeColor }
+        e.discardPile.clear()
+        e.discardPile += UnoCard(color, UnoType.NUMBER, 5)
+        e.give(
+            seat,
+            UnoCard(UnoColor.WILD, UnoType.WILD_REVERSE_DRAW_FOUR),
+            UnoCard(escapeColor, UnoType.DRAW_FOUR),
+            UnoCard(decoyColor, UnoType.NUMBER, 8),
+            UnoCard(decoyColor, UnoType.NUMBER, 9),
+            UnoCard(decoyColor, UnoType.NUMBER, 8),
+        )
+        e.players[other].hand.clear()
+        repeat(5) { e.players[other].hand += UnoCard(UnoColor.RED, UnoType.NUMBER, 2) }
+
+        // 机器人会选 decoyColor，手里的 escapeColor +4 接不回去，所以不该打反转 +4。
+        val action = UnoBot(Difficulty.NORMAL, Random(6)).decide(e, seat)
+        assertEquals(BotAction.Draw, action)
+    }
+
+    @Test
+    fun botPlaysReverseDrawFourWhenColoredEscapeMatchesChosenColor() {
+        val e = engine(2)
+        val seat = e.currentSeat
+        val other = e.nextSeat(seat)
+        val color = e.currentColor
+        val escapeColor = UnoColor.playableColors.first { it != color }
+        e.discardPile.clear()
+        e.discardPile += UnoCard(color, UnoType.NUMBER, 5)
+        e.give(
+            seat,
+            UnoCard(UnoColor.WILD, UnoType.WILD_REVERSE_DRAW_FOUR),
+            UnoCard(escapeColor, UnoType.DRAW_FOUR),
+            UnoCard(escapeColor, UnoType.NUMBER, 8),
+            UnoCard(escapeColor, UnoType.NUMBER, 9),
+            UnoCard(escapeColor, UnoType.NUMBER, 8),
+        )
+        e.players[other].hand.clear()
+        repeat(5) { e.players[other].hand += UnoCard(UnoColor.RED, UnoType.NUMBER, 2) }
+
+        val action = UnoBot(Difficulty.NORMAL, Random(7)).decide(e, seat)
+        assertTrue(action is BotAction.Play)
+        val play = action as BotAction.Play
+        assertEquals(0, play.index)
+        assertEquals(escapeColor, play.color)
     }
 
     @Test

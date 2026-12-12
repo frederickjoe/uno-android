@@ -92,7 +92,7 @@
     <string name="game_draw">摸牌</string>
     <string name="game_draw_penalty">摸 %1$d 张</string>
     <string name="game_penalty_mine">受罚 %1$d 张：出 +2/+4，或摸 %1$d 张</string>
-    <string name="game_penalty_mine_mercy">受罚 %1$d 张：叠 +%2$d 或更大的抽牌，或摸 %1$d 张</string>
+    <string name="game_penalty_mine_mercy">受罚 %1$d 张：打出能匹配的 +%2$d 或更大抽牌，或摸 %1$d 张</string>
     <string name="game_penalty_waiting">%1$s 正在接 %2$d 张罚抽</string>
     <string name="game_pass">不出</string>
     <string name="game_uno">UNO！</string>

@@ -211,6 +211,19 @@ fun isPenaltyCard(card: UnoCard): Boolean =
 fun isNoMercyPenaltyCard(card: UnoCard, minValue: Int = 0): Boolean =
     card.type.isDrawCard && card.type.drawValue >= minValue
 
+/**
+ * No Mercy 罚抽链里实际能接的牌：面值不小于上一张抽牌牌，并且符合常规出牌匹配。
+ * 彩色 +4 不是万能牌，接 +2 时仍然要同色；+2 接 +2、+4 接 +4 可以跨色。
+ * 万能抽牌牌（+4/+6/+10/反转 +4）不受颜色限制。
+ */
+fun isNoMercyPenaltyStackable(
+    card: UnoCard,
+    top: UnoCard?,
+    currentColor: UnoColor,
+    minValue: Int = 0,
+): Boolean =
+    isNoMercyPenaltyCard(card, minValue) && isCardPlayable(card, top, currentColor)
+
 /** 手上可以出的牌的下标集合。 */
 fun playableIndices(
     hand: List<UnoCard>,

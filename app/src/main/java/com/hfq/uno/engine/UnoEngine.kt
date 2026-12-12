@@ -398,7 +398,7 @@ class UnoEngine(
         if (pendingDraw > 0) {
             return p.hand.indices.filterTo(LinkedHashSet()) { i ->
                 if (noMercy) {
-                    isNoMercyPenaltyCard(p.hand[i], pendingDrawValue)
+                    isNoMercyPenaltyStackable(p.hand[i], topCard, currentColor, pendingDrawValue)
                 } else {
                     isPenaltyCard(p.hand[i])
                 }
@@ -409,7 +409,11 @@ class UnoEngine(
 
     fun canPlay(seat: Int, card: UnoCard): Boolean =
         if (pendingDraw > 0) {
-            if (noMercy) isNoMercyPenaltyCard(card, pendingDrawValue) else isPenaltyCard(card)
+            if (noMercy) {
+                isNoMercyPenaltyStackable(card, topCard, currentColor, pendingDrawValue)
+            } else {
+                isPenaltyCard(card)
+            }
         } else {
             isCardPlayable(card, topCard, currentColor)
         }

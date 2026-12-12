@@ -92,7 +92,7 @@
     <string name="game_draw">Draw card</string>
     <string name="game_draw_penalty">Draw %1$d</string>
     <string name="game_penalty_mine">Penalty %1$d cards: play +2/+4 or draw %1$d</string>
-    <string name="game_penalty_mine_mercy">Penalty %1$d cards: stack a +%2$d or higher, or draw %1$d</string>
+    <string name="game_penalty_mine_mercy">Penalty %1$d cards: play a matching +%2$d or higher draw card, or draw %1$d</string>
     <string name="game_penalty_waiting">Waiting for %1$s to answer %2$d penalty cards</string>
     <string name="game_pass">Pass</string>
     <string name="game_uno">UNO!</string>

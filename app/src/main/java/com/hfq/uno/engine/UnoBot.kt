@@ -125,11 +125,15 @@ class UnoBot(
         if (hand.size == 1) return false
         val active = engine.players.count { !it.out }
         if (active == 2 && card.type == UnoType.WILD_REVERSE_DRAW_FOUR) {
+            // 打出后会按选定的颜色继续，只有同色的彩色 +4 或万能抽牌牌才接得回去。
+            val chosen = chooseColor(hand, index, engine.currentColor)
             val hasEscape = hand.indices.any { i ->
+                val type = hand[i].type
                 i != index &&
-                    hand[i].type.isDrawCard &&
-                    hand[i].type != UnoType.WILD_REVERSE_DRAW_FOUR &&
-                    hand[i].type.drawValue >= 4
+                    type.isDrawCard &&
+                    type != UnoType.WILD_REVERSE_DRAW_FOUR &&
+                    type.drawValue >= 4 &&
+                    (type.isWild || hand[i].color == chosen)
             }
             return !hasEscape
         }

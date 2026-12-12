@@ -173,7 +173,12 @@ fun gameUiFromSnapshot(
         myHand.indices.filterTo(LinkedHashSet()) { i ->
             if (pendingDraw > 0) {
                 if (mercy) {
-                    com.hfq.uno.engine.isNoMercyPenaltyCard(myHand[i], pendingDrawValue)
+                    com.hfq.uno.engine.isNoMercyPenaltyStackable(
+                        myHand[i],
+                        top,
+                        currentColor,
+                        pendingDrawValue,
+                    )
                 } else {
                     isPenaltyCard(myHand[i])
                 }

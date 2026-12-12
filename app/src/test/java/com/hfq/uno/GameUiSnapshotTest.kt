@@ -1,5 +1,6 @@
 package com.hfq.uno
 
+import com.hfq.uno.engine.GameMode
 import com.hfq.uno.engine.UnoCard
 import com.hfq.uno.engine.UnoColor
 import com.hfq.uno.engine.UnoConfig
@@ -43,6 +44,35 @@ class GameUiSnapshotTest {
         assertEquals(4321L, withTimer.turnRemainingMs)
         val noTimer = gameUiFromSnapshot(e.snapshot(1), mySeat = 1, multiplayer = true, guest = true)
         assertEquals(-1L, noTimer.turnRemainingMs)
+    }
+
+    @Test
+    fun fallbackPlayableRejectsDifferentColorPlusFourOnPenaltyChain() {
+        val e = UnoEngine(UnoConfig(playerCount = 3, mode = GameMode.NO_MERCY), seed = 15L)
+        e.startRound()
+        val seat = e.currentSeat
+        val color = e.currentColor
+        val other = UnoColor.playableColors.first { it != color }
+        e.players[seat].hand.clear()
+        e.players[seat].hand += UnoCard(color, UnoType.DRAW_TWO)
+        e.players[seat].hand += UnoCard(color, UnoType.NUMBER, 1)
+        assertTrue(e.playCard(seat, 0).ok)
+
+        val target = e.currentSeat
+        e.players[target].hand.clear()
+        e.players[target].hand += UnoCard(other, UnoType.DRAW_FOUR)
+        e.players[target].hand += UnoCard(other, UnoType.NUMBER, 2)
+
+        // 模拟没有下发 playable 字段的旧快照，让 UI 用本地规则回退计算。
+        val obj = e.snapshot(target)
+        val players = obj.getJSONArray("players")
+        for (i in 0 until players.length()) {
+            val p = players.getJSONObject(i)
+            if (p.optInt("seat") == target) p.remove("playable")
+        }
+        val ui = gameUiFromSnapshot(obj, mySeat = target, multiplayer = true, guest = true)
+        assertFalse(ui.playableIndices.contains(0))
+        assertFalse(ui.playableIndices.contains(1))
     }
 
     @Test
