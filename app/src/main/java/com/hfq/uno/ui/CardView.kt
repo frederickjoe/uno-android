@@ -98,6 +98,7 @@ fun UnoCardFace(
             }
             val centerText = when (frontCard.type) {
                 UnoType.DISCARD_ALL -> "ALL" to 0.22f
+                UnoType.SKIP_EVERYONE -> "↻" to 0.52f
                 else -> null
             }?.let { (text, factor) -> rememberCardText(text, width, factor) }
             Canvas(Modifier.fillMaxSize()) {
@@ -212,8 +213,10 @@ private fun DrawScope.drawCenterSymbol(
         UnoType.REVERSE -> drawReverseIcon(center, size.width * 0.230f)
         UnoType.DRAW_TWO -> drawDrawTwoIcon(center)
         UnoType.DRAW_FOUR -> drawDrawFourCenter(center)
-        // 跳过所有人用单支圆形箭头，和反转的 S 形双箭头区分开。
-        UnoType.SKIP_EVERYONE -> drawCircularArrowIcon(center, size.width * 0.205f)
+        // 中央和角标用同一个字符，避免手绘箭头和文字对不上。
+        UnoType.SKIP_EVERYONE -> extraLayout?.let {
+            drawOutlinedText(it, center, outline = size.width * 0.020f)
+        }
         UnoType.DISCARD_ALL -> extraLayout?.let {
             drawOutlinedText(it, center, outline = size.width * 0.018f)
         }
@@ -354,47 +357,6 @@ private fun DrawScope.drawSkipIcon(center: Offset, radius: Float) {
         style = Stroke(width = outline * 2f, join = StrokeJoin.Round),
     )
     drawPath(path = combined, color = Color.White)
-}
-
-/** 单支圆形箭头：一个近整圈的圆弧加实心箭头，用于“跳过所有人”。 */
-private fun DrawScope.drawCircularArrowIcon(center: Offset, radius: Float) {
-    val outline = radius * 0.11f
-    val stroke = radius * 0.17f
-    val rect = Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius)
-    // 右侧留出缺口，箭头在右下方向下收尾。
-    val startAngle = 70f
-    val sweep = 280f
-    val arc = Path().apply { addArc(rect, startAngle, sweep) }
-    drawPath(
-        arc,
-        Color.Black,
-        style = Stroke(width = stroke + outline * 2f, cap = StrokeCap.Round),
-    )
-    drawPath(arc, Color.White, style = Stroke(width = stroke, cap = StrokeCap.Round))
-
-    val endRad = Math.toRadians((startAngle + sweep).toDouble())
-    val tip = Offset(
-        center.x + (radius * cos(endRad)).toFloat(),
-        center.y + (radius * sin(endRad)).toFloat(),
-    )
-    // 顺时针方向的切线；箭头尖沿切线向前。
-    val tangent = Offset((-sin(endRad)).toFloat(), cos(endRad).toFloat())
-    val normal = Offset(cos(endRad).toFloat(), sin(endRad).toFloat())
-    val headLen = radius * 0.62f
-    val headHalf = radius * 0.38f
-    val base = tip - tangent * headLen
-    val arrow = Path().apply {
-        moveTo(tip.x, tip.y)
-        lineTo((base + normal * headHalf).x, (base + normal * headHalf).y)
-        lineTo((base - normal * headHalf).x, (base - normal * headHalf).y)
-        close()
-    }
-    drawPath(
-        arrow,
-        Color.Black,
-        style = Stroke(width = outline * 2f, join = StrokeJoin.Round),
-    )
-    drawPath(arrow, Color.White)
 }
 
 /** 反转：官方牌上的 S 形双箭头，白色填充 + 黑色描边。 */
