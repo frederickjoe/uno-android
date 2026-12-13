@@ -530,7 +530,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private fun flightsSince(before: Int): List<CardFlightUi> {
         val e = engine ?: return emptyList()
         if (before < 0 || before >= e.events.size) return emptyList()
-        return flightsFromEvents(e.events.drop(before)) { ++flightIdSeq }
+        return flightsFromEvents(
+            events = e.events.drop(before),
+            nextId = { ++flightIdSeq },
+            mySeat = ui.mySeat,
+            handBefore = ui.myHand,
+            handAfter = e.players.getOrNull(ui.mySeat)?.hand?.toList().orEmpty(),
+        )
     }
 
     /** 出牌起飞的瞬间就把这张牌从手牌/座位张数里拿掉，避免“飞出去的同时还留在手里”。 */
@@ -568,6 +574,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 // 挑战结算的罚抽要先把底部面板收起，避免面板挡住飞牌。
                 if (batch.any { it.kind == com.hfq.uno.ui.FlightKind.DRAW }) {
                     ui = ui.copy(challenge = null)
+                }
+                // 换牌时先把 7 的目标选择面板收起，飞牌过程中不再挡住牌桌。
+                if (batch.any { it.kind == com.hfq.uno.ui.FlightKind.SWAP }) {
+                    ui = ui.copy(pendingSwapSeat = -1)
                 }
                 for (flight in batch) {
                     lastFlightId = flight.id

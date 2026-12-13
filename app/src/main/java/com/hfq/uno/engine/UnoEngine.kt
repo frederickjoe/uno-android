@@ -75,6 +75,9 @@ data class ChallengeState(
 )
 
 sealed interface UnoEvent {
+    /** 一次整手牌移动：source 的 count 张牌飞到 target。 */
+    data class HandMove(val source: Int, val target: Int, val count: Int)
+
     data class Played(
         val seat: Int,
         val card: UnoCard,
@@ -104,9 +107,18 @@ sealed interface UnoEvent {
 
     data class SkippedEveryone(val seat: Int) : UnoEvent
     data class DiscardedAll(val seat: Int, val color: UnoColor, val count: Int) : UnoEvent
-    data class HandsPassed(val seat: Int) : UnoEvent
+
+    data class HandsPassed(
+        val seat: Int,
+        val moves: List<HandMove> = emptyList(),
+    ) : UnoEvent
+
     data class SwapPending(val seat: Int) : UnoEvent
-    data class HandsSwapped(val source: Int, val target: Int) : UnoEvent
+    data class HandsSwapped(
+        val source: Int,
+        val target: Int,
+        val moves: List<HandMove> = emptyList(),
+    ) : UnoEvent
     data class RoulettePending(val seat: Int) : UnoEvent
     data class RouletteResult(val seat: Int, val color: UnoColor, val count: Int) : UnoEvent
     data class PlayerOut(val seat: Int) : UnoEvent
@@ -168,12 +180,18 @@ sealed interface UnoEvent {
             .put("color", color.name)
             .put("count", count)
 
-        is HandsPassed -> JSONObject().put("e", "handsPassed").put("seat", seat)
+        is HandsPassed -> JSONObject()
+            .put("e", "handsPassed")
+            .put("seat", seat)
+            .put("moves", movesToJson(moves))
+
         is SwapPending -> JSONObject().put("e", "swapPending").put("seat", seat)
+
         is HandsSwapped -> JSONObject()
             .put("e", "handsSwapped")
             .put("source", source)
             .put("target", target)
+            .put("moves", movesToJson(moves))
 
         is RoulettePending -> JSONObject().put("e", "roulettePending").put("seat", seat)
         is RouletteResult -> JSONObject()
@@ -243,9 +261,17 @@ sealed interface UnoEvent {
                 obj.optInt("count"),
             )
 
-            "handsPassed" -> UnoEvent.HandsPassed(obj.optInt("seat"))
+            "handsPassed" -> UnoEvent.HandsPassed(
+                obj.optInt("seat"),
+                movesFromJson(obj.optJSONArray("moves")),
+            )
+
             "swapPending" -> UnoEvent.SwapPending(obj.optInt("seat"))
-            "handsSwapped" -> UnoEvent.HandsSwapped(obj.optInt("source"), obj.optInt("target"))
+            "handsSwapped" -> UnoEvent.HandsSwapped(
+                obj.optInt("source"),
+                obj.optInt("target"),
+                movesFromJson(obj.optJSONArray("moves")),
+            )
             "roulettePending" -> UnoEvent.RoulettePending(obj.optInt("seat"))
             "rouletteResult" -> UnoEvent.RouletteResult(
                 obj.optInt("seat"),
@@ -256,6 +282,26 @@ sealed interface UnoEvent {
             "playerOut" -> UnoEvent.PlayerOut(obj.optInt("seat"))
             else -> null
         }
+    }
+}
+
+private fun movesToJson(moves: List<UnoEvent.HandMove>): JSONArray =
+    JSONArray().apply {
+        moves.forEach { move ->
+            put(
+                JSONObject()
+                    .put("s", move.source)
+                    .put("t", move.target)
+                    .put("n", move.count),
+            )
+        }
+    }
+
+private fun movesFromJson(arr: JSONArray?): List<UnoEvent.HandMove> = buildList {
+    if (arr == null) return@buildList
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        add(UnoEvent.HandMove(obj.optInt("s"), obj.optInt("t"), obj.optInt("n")))
     }
 }
 
@@ -467,8 +513,8 @@ class UnoEngine(
                     when (card.number) {
                         // 0：所有未淘汰玩家把整手牌传给下家。
                         0 -> {
-                            passHands()
-                            events += UnoEvent.HandsPassed(seat)
+                            val moves = passHands()
+                            events += UnoEvent.HandsPassed(seat, moves)
                             if (phase == RoundPhase.PLAYING) advanceAfter(seat)
                         }
                         // 7：出牌者选择一名玩家交换手牌。
@@ -623,13 +669,17 @@ class UnoEngine(
     }
 
     /** 0 的效果：所有未淘汰玩家把整手牌传给当前方向的下一位。 */
-    private fun passHands() {
+    private fun passHands(): List<UnoEvent.HandMove> {
         val active = players.filter { !it.out }
-        if (active.size < 2) return
+        if (active.size < 2) return emptyList()
         val hands = active.map { it.hand.toMutableList() }
+        val offset = if (direction > 0) 1 else active.size - 1
+        val moves = active.mapIndexed { index, player ->
+            val next = active[(index + offset) % active.size]
+            UnoEvent.HandMove(player.seat, next.seat, hands[index].size)
+        }
         active.forEach { it.calledUno = false }
         active.forEachIndexed { index, player ->
-            val offset = if (direction > 0) 1 else active.size - 1
             val next = active[(index + offset) % active.size]
             next.hand.clear()
             next.hand += hands[index]
@@ -639,6 +689,7 @@ class UnoEngine(
         active.filter { it.hand.size == 1 && !it.out }.forEach {
             if (!it.calledUno) events += UnoEvent.UnoRisk(it.seat)
         }
+        return moves
     }
 
     fun drawCard(seat: Int): ActionResult {
@@ -723,6 +774,8 @@ class UnoEngine(
         val target = players.getOrNull(targetSeat) ?: return ActionResult.fail(PlayError.INVALID_CARD)
         if (targetSeat == seat || target.out) return ActionResult.fail(PlayError.INVALID_CARD)
         val sourceHand = source.hand.toMutableList()
+        val sourceCount = source.hand.size
+        val targetCount = target.hand.size
         source.hand.clear()
         source.hand += target.hand
         target.hand.clear()
@@ -730,7 +783,14 @@ class UnoEngine(
         source.calledUno = false
         target.calledUno = false
         pendingSwapSeat = -1
-        events += UnoEvent.HandsSwapped(seat, targetSeat)
+        events += UnoEvent.HandsSwapped(
+            seat,
+            targetSeat,
+            listOf(
+                UnoEvent.HandMove(seat, targetSeat, sourceCount),
+                UnoEvent.HandMove(targetSeat, seat, targetCount),
+            ),
+        )
         advanceAfter(seat)
         return ActionResult.OK
     }

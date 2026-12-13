@@ -92,7 +92,7 @@
     <string name="game_draw">摸牌</string>
     <string name="game_draw_penalty">摸 %1$d 张</string>
     <string name="game_penalty_mine">受罚 %1$d 张：出 +2/+4，或摸 %1$d 张</string>
-    <string name="game_penalty_mine_mercy">受罚 %1$d 张：打出能匹配的 +%2$d 或更大抽牌，或摸 %1$d 张</string>
+    <string name="game_penalty_mine_mercy">受罚 %1$d 张：出 +%2$d 或更大，或摸 %1$d 张</string>
     <string name="game_penalty_waiting">%1$s 正在接 %2$d 张罚抽</string>
     <string name="game_pass">不出</string>
     <string name="game_uno">UNO！</string>
@@ -116,7 +116,7 @@
     <string name="game_waiting_next">等待房主开始下一局…</string>
     <string name="game_no_playable">没有能出的牌，摸一张吧。</string>
     <string name="game_must_call_uno">出最后一张前先喊 UNO！</string>
-    <string name="game_drawn_playable">摸到了能出的牌，可以出它或选择不出。</string>
+    <string name="game_drawn_playable">摸到了能出的牌，可以出它或跳过。</string>
     <string name="game_you">你</string>
     <string name="game_leave_confirm">确定离开本局？</string>
     <string name="game_playable_hint">能出的牌会发光。</string>

@@ -191,7 +191,54 @@ class NoMercyTest {
         assertEquals(1, e.players[seat].hand.size)
         assertEquals(2, e.players[target].hand.size)
         assertEquals(target, e.currentSeat)
-        assertTrue(e.events.any { it is UnoEvent.HandsSwapped })
+        val event = e.events.filterIsInstance<UnoEvent.HandsSwapped>().last()
+        assertEquals(
+            listOf(
+                UnoEvent.HandMove(seat, target, 2),
+                UnoEvent.HandMove(target, seat, 1),
+            ),
+            event.moves,
+        )
+    }
+
+    @Test
+    fun zeroPassEmitsHandMovesWithCounts() {
+        val e = engine(3)
+        val seat = e.currentSeat
+        val color = e.currentColor
+        val next = e.nextSeat(seat)
+        val last = e.nextSeat(next)
+        e.give(
+            seat,
+            UnoCard(color, UnoType.NUMBER, 0),
+            UnoCard(color, UnoType.NUMBER, 1),
+            UnoCard(color, UnoType.NUMBER, 2),
+        )
+        e.give(
+            next,
+            UnoCard(color, UnoType.NUMBER, 3),
+            UnoCard(color, UnoType.NUMBER, 4),
+            UnoCard(color, UnoType.NUMBER, 5),
+            UnoCard(color, UnoType.NUMBER, 6),
+        )
+        e.give(
+            last,
+            UnoCard(color, UnoType.NUMBER, 7),
+            UnoCard(color, UnoType.NUMBER, 8),
+            UnoCard(color, UnoType.NUMBER, 9),
+            UnoCard(color, UnoType.NUMBER, 1),
+            UnoCard(color, UnoType.NUMBER, 2),
+        )
+        assertTrue(e.playCard(seat, 0).ok)
+        val event = e.events.filterIsInstance<UnoEvent.HandsPassed>().last()
+        assertEquals(
+            listOf(
+                UnoEvent.HandMove(seat, next, 2),
+                UnoEvent.HandMove(next, last, 4),
+                UnoEvent.HandMove(last, seat, 5),
+            ),
+            event.moves,
+        )
     }
 
     @Test

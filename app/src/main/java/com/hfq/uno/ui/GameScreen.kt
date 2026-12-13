@@ -1064,6 +1064,11 @@ private fun CardFlightLayer(
         )
     }
     val (seatX, seatY) = seatCenter(ui, containerWidth, containerHeight, flight.seat)
+    val (toSeatX, toSeatY) = if (flight.kind == FlightKind.SWAP && flight.toSeat >= 0) {
+        seatCenter(ui, containerWidth, containerHeight, flight.toSeat)
+    } else {
+        seatX to seatY
+    }
     // 牌堆和顶牌的真实中心由 CenterTable 量出来；没量到之前用布局计算值兜底。
     val drawCenter = drawPileCenter ?: DpOffset(
         x = containerWidth / 2 - 40.dp,
@@ -1076,10 +1081,12 @@ private fun CardFlightLayer(
     val fromCenter = when (flight.kind) {
         FlightKind.PLAY -> DpOffset(seatX, seatY)
         FlightKind.DRAW -> drawCenter
+        FlightKind.SWAP -> DpOffset(seatX, seatY)
     }
     val toCenter = when (flight.kind) {
         FlightKind.PLAY -> discardTarget
         FlightKind.DRAW -> DpOffset(seatX, seatY)
+        FlightKind.SWAP -> DpOffset(toSeatX, toSeatY)
     }
     val p = progress.value
     // 出牌：从座位上的小卡片一路长大到和顶牌同尺寸。
@@ -1090,11 +1097,13 @@ private fun CardFlightLayer(
     val lift = when (flight.kind) {
         FlightKind.PLAY -> 26.dp
         FlightKind.DRAW -> 14.dp
+        FlightKind.SWAP -> 38.dp
     }
     val cy = cyBase - lift * sin(PI * p).toFloat()
-    // 摸牌/罚抽落到玩家手里时渐隐，不要在最后一帧突然消失；出牌要保持不透明地压在顶牌上。
+    // 摸牌/罚抽落到玩家手里、换牌落到目标座位时渐隐，不要在最后一帧突然消失；
+    // 出牌要保持不透明地压在顶牌上。
     // 用线性时间轴算：最后 38% 的时间里从 1 淡到 0，收得自然又不至于飞一半就变透明。
-    val flightAlpha = if (flight.kind == FlightKind.DRAW) {
+    val flightAlpha = if (flight.kind == FlightKind.DRAW || flight.kind == FlightKind.SWAP) {
         ((1f - fadeProgress.value) / 0.38f).coerceIn(0f, 1f)
     } else {
         1f
@@ -1114,37 +1123,34 @@ private fun CardFlightLayer(
             )
         } else {
             // 渐隐必须逐个子元素加 alpha：给整层加 alpha 会生成和布局同尺寸的离屏层，
-            // 把叠放的牌背和「×N」角标向右/向上探出的部分裁掉。
+            // 把叠放的牌背和角标裁掉。
             val fadeModifier = Modifier.graphicsLayer { alpha = flightAlpha }
-            val backs = flight.count.coerceIn(1, 3)
-            repeat(backs) { index ->
-                UnoCardFace(
-                    card = null,
-                    width = cardW,
-                    height = cardH,
-                    faceUp = false,
-                    modifier = Modifier
-                        .offset(x = (index * 4).dp, y = (-index * 4).dp)
-                        .then(fadeModifier),
+            // 换牌时把整手牌原样带走；自己能看到的牌画正面，其他玩家的牌画牌背。
+            val cards = when {
+                flight.kind == FlightKind.SWAP && flight.cards.isNotEmpty() -> flight.cards
+                flight.kind == FlightKind.SWAP -> List(flight.count) { null }
+                else -> List(flight.count.coerceIn(1, 3)) { null }
+            }
+            // 换牌按手牌的样子横向摊开飞过去，多张时自动压缩间距。
+            val fanStep = if (cards.size <= 1) {
+                0.dp
+            } else {
+                minOf(
+                    21.dp,
+                    ((containerWidth * 0.7f - cardW) / (cards.size - 1)).coerceAtLeast(2.dp),
                 )
             }
-            if (flight.count > 1) {
-                Box(
-                    Modifier
-                        .offset(x = cardW - 6.dp, y = (-12).dp)
-                        .then(fadeModifier)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(UnoColors.Red)
-                        .border(1.dp, Color(0xFFFFE9A3), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = flight.count.toString(),
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Black,
-                    )
-                }
+            val fanWidth = fanStep * (cards.size - 1)
+            cards.forEachIndexed { index, card ->
+                UnoCardFace(
+                    card = card,
+                    width = cardW,
+                    height = cardH,
+                    faceUp = card != null,
+                    modifier = Modifier
+                        .offset(x = fanStep * index - fanWidth / 2)
+                        .then(fadeModifier),
+                )
             }
         }
     }
@@ -1477,6 +1483,12 @@ private fun CenterTable(
                 fontSize = 12.sp,
                 fontWeight = if (ui.isMyTurn) FontWeight.Bold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
+                // 固定两行高度：说明文字换行时不会把上面的牌堆和顶牌顶上去。
+                // 宽度收在左右座位卡之间，长文案换行也不会压到两边头像。
+                modifier = Modifier.widthIn(max = 220.dp),
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             // 预留一行日志的高度：第一张牌打出、日志出现时不会把上面的牌堆顶上去。
             Spacer(Modifier.height(3.dp))

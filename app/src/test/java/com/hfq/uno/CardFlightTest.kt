@@ -62,6 +62,90 @@ class CardFlightTest {
     }
 
     @Test
+    fun handsPassedAndSwappedBecomeSeatToSeatFlights() {
+        var id = 0L
+        val pass = UnoEvent.HandsPassed(
+            seat = 0,
+            moves = listOf(
+                UnoEvent.HandMove(source = 0, target = 1, count = 3),
+                UnoEvent.HandMove(source = 1, target = 2, count = 4),
+                UnoEvent.HandMove(source = 2, target = 0, count = 5),
+            ),
+        )
+        val swap = UnoEvent.HandsSwapped(
+            source = 1,
+            target = 2,
+            moves = listOf(
+                UnoEvent.HandMove(source = 1, target = 2, count = 2),
+                UnoEvent.HandMove(source = 2, target = 1, count = 6),
+            ),
+        )
+        val flights = flightsFromEvents(listOf(pass, swap)) { ++id }
+
+        assertEquals(5, flights.size)
+        assertEquals(FlightKind.SWAP, flights[0].kind)
+        assertEquals(0, flights[0].seat)
+        assertEquals(1, flights[0].toSeat)
+        assertEquals(3, flights[0].count)
+        assertTrue(flights[0].quick)
+        assertEquals(CardFlightTiming.SWAP_CHAIN_MS, CardFlightTiming.durationMs(flights[0]))
+        assertEquals(1, flights[3].seat)
+        assertEquals(2, flights[3].toSeat)
+        assertEquals(2, flights[3].count)
+        assertEquals(CardFlightTiming.SWAP_MS, CardFlightTiming.durationMs(flights[3]))
+    }
+
+    @Test
+    fun swapFlightsCarryMyRealHandButHideOtherSeats() {
+        var id = 0L
+        fun number(value: Int) = UnoCard(UnoColor.RED, UnoType.NUMBER, value)
+        val myHand = listOf(number(1), number(2), number(3))
+        val incoming = listOf(number(4), number(5))
+        val flights = flightsFromEvents(
+            events = listOf(
+                UnoEvent.HandsPassed(
+                    seat = 0,
+                    moves = listOf(
+                        UnoEvent.HandMove(source = 0, target = 1, count = 3),
+                        UnoEvent.HandMove(source = 1, target = 0, count = 2),
+                        UnoEvent.HandMove(source = 2, target = 1, count = 4),
+                    ),
+                ),
+            ),
+            mySeat = 0,
+            handBefore = myHand,
+            handAfter = incoming,
+            nextId = { ++id },
+        )
+
+        assertEquals(myHand, flights[0].cards)
+        assertEquals(incoming, flights[1].cards)
+        // 别人的手牌只有张数，不能把正面信息带进 UI。
+        assertEquals(List(4) { null }, flights[2].cards)
+    }
+
+    @Test
+    fun handMoveEventsSurviveJsonRoundTrip() {
+        val pass = UnoEvent.HandsPassed(
+            seat = 2,
+            moves = listOf(UnoEvent.HandMove(source = 2, target = 3, count = 7)),
+        )
+        val decodedPass = UnoEvent.fromJson(pass.toJson()) as UnoEvent.HandsPassed
+        assertEquals(pass.moves, decodedPass.moves)
+
+        val swap = UnoEvent.HandsSwapped(
+            source = 1,
+            target = 2,
+            moves = listOf(
+                UnoEvent.HandMove(source = 1, target = 2, count = 3),
+                UnoEvent.HandMove(source = 2, target = 1, count = 5),
+            ),
+        )
+        val decodedSwap = UnoEvent.fromJson(swap.toJson()) as UnoEvent.HandsSwapped
+        assertEquals(swap.moves, decodedSwap.moves)
+    }
+
+    @Test
     fun playedEventJsonKeepsCardIndex() {
         val card = UnoCard(UnoColor.RED, UnoType.DRAW_TWO)
         val event = UnoEvent.Played(4, card, chosenColor = null, cardIndex = 6)

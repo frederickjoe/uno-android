@@ -150,7 +150,13 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         while (sessionLog.size > 300) sessionLog.removeFirst()
         seenRound = parsed.roundNumber
         seenEventTotal = total
-        val flights = flightsFromEvents(newEvents) { ++flightIdSeq }
+        val flights = flightsFromEvents(
+            events = newEvents,
+            nextId = { ++flightIdSeq },
+            mySeat = parsed.mySeat,
+            handBefore = ui.myHand,
+            handAfter = parsed.myHand,
+        )
         flightQueue.addAll(flights)
         if (flightQueue.isEmpty() && flightJob == null) animating = false
         baseUi = parsed.copy(
