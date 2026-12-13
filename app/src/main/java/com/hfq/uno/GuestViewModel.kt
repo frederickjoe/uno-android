@@ -13,6 +13,7 @@ import com.hfq.uno.net.Mp
 import com.hfq.uno.net.MpGuestBridge
 import com.hfq.uno.ui.CardFlightTiming
 import com.hfq.uno.ui.CardFlightUi
+import com.hfq.uno.ui.FlightKind
 import com.hfq.uno.ui.GameUi
 import com.hfq.uno.ui.PlayerUi
 import com.hfq.uno.ui.Screen
@@ -33,8 +34,9 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     private val mp = Mp.get(app)
     private var mySeat = 0
     private var baseUi = GameUi()
-    private var currentFlight: CardFlightUi? = null
+    private var currentFlights: List<CardFlightUi> = emptyList()
     private var animating = false
+    private var swapHiddenSeats = emptySet<Int>()
     private val flightQueue = ArrayDeque<CardFlightUi>()
     private var flightJob: Job? = null
     private var flightIdSeq = 0L
@@ -88,7 +90,8 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         flightJob?.cancel()
         flightJob = null
         flightQueue.clear()
-        currentFlight = null
+        currentFlights = emptyList()
+        swapHiddenSeats = emptySet()
         animating = false
         seenRound = -1
         seenEventTotal = 0
@@ -150,13 +153,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         while (sessionLog.size > 300) sessionLog.removeFirst()
         seenRound = parsed.roundNumber
         seenEventTotal = total
-        val flights = flightsFromEvents(
-            events = newEvents,
-            nextId = { ++flightIdSeq },
-            mySeat = parsed.mySeat,
-            handBefore = ui.myHand,
-            handAfter = parsed.myHand,
-        )
+        val flights = flightsFromEvents(newEvents) { ++flightIdSeq }
         flightQueue.addAll(flights)
         if (flightQueue.isEmpty() && flightJob == null) animating = false
         baseUi = parsed.copy(
@@ -171,10 +168,18 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     }
 
     private fun render() {
+        // 换牌起飞时把源座位的迷你手牌清空，看起来就是头像框里的那叠牌飞了出去。
+        var players = baseUi.players
+        if (swapHiddenSeats.isNotEmpty()) {
+            players = players.map {
+                if (it.seat in swapHiddenSeats) it.copy(cardCount = 0) else it
+            }
+        }
         ui = baseUi.copy(
+            players = players,
             toast = ui.toast,
             animating = animating,
-            flight = currentFlight,
+            flights = currentFlights,
         )
     }
 
@@ -182,12 +187,21 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         if (flightJob != null) return
         flightJob = viewModelScope.launch {
             while (flightQueue.isNotEmpty()) {
-                currentFlight = flightQueue.removeFirst()
+                // 连续的换牌合成一波同时播放；出牌/摸牌仍然一张一张排队。
+                val wave = mutableListOf(flightQueue.removeFirst())
+                if (wave[0].kind == FlightKind.SWAP) {
+                    while (flightQueue.isNotEmpty() && flightQueue.first().kind == FlightKind.SWAP) {
+                        wave += flightQueue.removeFirst()
+                    }
+                }
+                currentFlights = wave
+                swapHiddenSeats = wave.filter { it.kind == FlightKind.SWAP }.map { it.seat }.toSet()
                 animating = true
                 render()
-                delay(CardFlightTiming.durationMs(currentFlight!!))
+                delay(wave.maxOf { CardFlightTiming.durationMs(it) })
             }
-            currentFlight = null
+            swapHiddenSeats = emptySet()
+            currentFlights = emptyList()
             animating = false
             render()
             flightJob = null
@@ -198,7 +212,8 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         flightJob?.cancel()
         flightJob = null
         flightQueue.clear()
-        currentFlight = null
+        currentFlights = emptyList()
+        swapHiddenSeats = emptySet()
         animating = false
         sessionLog.clear()
         baseUi = GameUi()
@@ -266,7 +281,8 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         flightJob?.cancel()
         flightJob = null
         flightQueue.clear()
-        currentFlight = null
+        currentFlights = emptyList()
+        swapHiddenSeats = emptySet()
         animating = false
         mp.guestLeave()
         baseUi = GameUi()

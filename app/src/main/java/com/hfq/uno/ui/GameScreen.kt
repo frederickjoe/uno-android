@@ -46,6 +46,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -343,6 +344,8 @@ fun GameScreen(
     var containerOrigin by remember { mutableStateOf(Offset.Zero) }
     var drawPileCenter by remember { mutableStateOf<Offset?>(null) }
     var discardCenter by remember { mutableStateOf<Offset?>(null) }
+    // 每个座位头像框里那叠迷你手牌的真实中心，换牌动画从/到这里起飞和落地。
+    val seatStackCenters = remember { mutableStateMapOf<Int, Offset>() }
     val density = LocalDensity.current
 
     BackHandler { showLeaveConfirm = true }
@@ -480,6 +483,7 @@ fun GameScreen(
                     onCatchUno = onCatchUno,
                     containerWidth = maxWidth,
                     containerHeight = maxHeight,
+                    onStackCenter = { seat, offset -> seatStackCenters[seat] = offset },
                 )
                 CardFlightLayer(
                     ui = ui,
@@ -487,6 +491,9 @@ fun GameScreen(
                     containerHeight = maxHeight,
                     drawPileCenter = drawPileCenter?.toContainerDp(containerOrigin, density),
                     discardCenter = discardCenter?.toContainerDp(containerOrigin, density),
+                    stackCenters = seatStackCenters.mapValues { (_, offset) ->
+                        offset.toContainerDp(containerOrigin, density)
+                    },
                 )
                 UnoCallBurst(
                     ui = ui,
@@ -788,6 +795,7 @@ private fun SeatRing(
     onCatchUno: (Int) -> Unit,
     containerWidth: Dp,
     containerHeight: Dp,
+    onStackCenter: (Int, Offset) -> Unit = { _, _ -> },
 ) {
     val count = ui.players.size
     if (count == 0) return
@@ -814,6 +822,7 @@ private fun SeatRing(
                 )
                 .width(geometry.seatW),
             onCatchUno = { onCatchUno(player.seat) },
+            onStackCenter = { onStackCenter(player.seat, it) },
         )
     }
 }
@@ -1033,10 +1042,36 @@ private fun CardFlightLayer(
     containerHeight: Dp,
     drawPileCenter: DpOffset? = null,
     discardCenter: DpOffset? = null,
+    stackCenters: Map<Int, DpOffset> = emptyMap(),
 ) {
-    val flight = ui.flight ?: return
+    if (ui.flights.isEmpty()) return
+    ui.flights.forEach { flight ->
+        CardFlight(
+            ui = ui,
+            flight = flight,
+            containerWidth = containerWidth,
+            containerHeight = containerHeight,
+            drawPileCenter = drawPileCenter,
+            discardCenter = discardCenter,
+            stackCenters = stackCenters,
+        )
+    }
+}
+
+@Composable
+private fun CardFlight(
+    ui: GameUi,
+    flight: CardFlightUi,
+    containerWidth: Dp,
+    containerHeight: Dp,
+    drawPileCenter: DpOffset?,
+    discardCenter: DpOffset?,
+    stackCenters: Map<Int, DpOffset> = emptyMap(),
+) {
     val cardW = 46.dp
     val cardH = 68.dp
+    val miniW = 12.dp
+    val miniH = 16.dp
     // 出牌飞行结束时正好和弃牌堆顶牌一样大，落点是无缝接上的。
     val targetW = 66.dp
     val targetH = 96.dp
@@ -1081,76 +1116,88 @@ private fun CardFlightLayer(
     val fromCenter = when (flight.kind) {
         FlightKind.PLAY -> DpOffset(seatX, seatY)
         FlightKind.DRAW -> drawCenter
-        FlightKind.SWAP -> DpOffset(seatX, seatY)
+        FlightKind.SWAP -> stackCenters[flight.seat] ?: DpOffset(seatX, seatY)
     }
     val toCenter = when (flight.kind) {
         FlightKind.PLAY -> discardTarget
         FlightKind.DRAW -> DpOffset(seatX, seatY)
-        FlightKind.SWAP -> DpOffset(toSeatX, toSeatY)
+        FlightKind.SWAP -> stackCenters[flight.toSeat] ?: DpOffset(toSeatX, toSeatY)
     }
     val p = progress.value
     // 出牌：从座位上的小卡片一路长大到和顶牌同尺寸。
-    val w = if (flight.kind == FlightKind.PLAY) cardW + (targetW - cardW) * p else cardW
-    val h = if (flight.kind == FlightKind.PLAY) cardH + (targetH - cardH) * p else cardH
+    val w = when (flight.kind) {
+        FlightKind.PLAY -> cardW + (targetW - cardW) * p
+        FlightKind.SWAP -> miniW
+        FlightKind.DRAW -> cardW
+    }
+    val h = when (flight.kind) {
+        FlightKind.PLAY -> cardH + (targetH - cardH) * p
+        FlightKind.SWAP -> miniH
+        FlightKind.DRAW -> cardH
+    }
     val cx = fromCenter.x + (toCenter.x - fromCenter.x) * p
     val cyBase = fromCenter.y + (toCenter.y - fromCenter.y) * p
     val lift = when (flight.kind) {
         FlightKind.PLAY -> 26.dp
         FlightKind.DRAW -> 14.dp
-        FlightKind.SWAP -> 38.dp
+        // 换牌走直线：从一手牌的位置直接落到另一手牌的位置，不额外加弧线。
+        FlightKind.SWAP -> 0.dp
     }
     val cy = cyBase - lift * sin(PI * p).toFloat()
     // 摸牌/罚抽落到玩家手里、换牌落到目标座位时渐隐，不要在最后一帧突然消失；
     // 出牌要保持不透明地压在顶牌上。
     // 用线性时间轴算：最后 38% 的时间里从 1 淡到 0，收得自然又不至于飞一半就变透明。
-    val flightAlpha = if (flight.kind == FlightKind.DRAW || flight.kind == FlightKind.SWAP) {
+    val flightAlpha = if (flight.kind == FlightKind.DRAW) {
         ((1f - fadeProgress.value) / 0.38f).coerceIn(0f, 1f)
     } else {
         1f
     }
+    // 渐隐必须逐个子元素加 alpha：给整层加 alpha 会生成和布局同尺寸的离屏层，
+    // 把叠放的牌背探出的部分裁掉。
+    val fadeModifier = Modifier.graphicsLayer { alpha = flightAlpha }
     Box(
         Modifier
             .offset(x = cx - w / 2, y = cy - h / 2)
             .zIndex(500f),
     ) {
-        if (flight.kind == FlightKind.PLAY) {
-            UnoCardFace(
+        when (flight.kind) {
+            FlightKind.PLAY -> UnoCardFace(
                 card = flight.card,
                 width = w,
                 height = h,
                 faceUp = true,
                 selected = true,
             )
-        } else {
-            // 渐隐必须逐个子元素加 alpha：给整层加 alpha 会生成和布局同尺寸的离屏层，
-            // 把叠放的牌背和角标裁掉。
-            val fadeModifier = Modifier.graphicsLayer { alpha = flightAlpha }
-            // 换牌时把整手牌原样带走；自己能看到的牌画正面，其他玩家的牌画牌背。
-            val cards = when {
-                flight.kind == FlightKind.SWAP && flight.cards.isNotEmpty() -> flight.cards
-                flight.kind == FlightKind.SWAP -> List(flight.count) { null }
-                else -> List(flight.count.coerceIn(1, 3)) { null }
-            }
-            // 换牌按手牌的样子横向摊开飞过去，多张时自动压缩间距。
-            val fanStep = if (cards.size <= 1) {
-                0.dp
-            } else {
-                minOf(
-                    21.dp,
-                    ((containerWidth * 0.7f - cardW) / (cards.size - 1)).coerceAtLeast(2.dp),
-                )
-            }
-            val fanWidth = fanStep * (cards.size - 1)
-            cards.forEachIndexed { index, card ->
-                UnoCardFace(
-                    card = card,
-                    width = cardW,
-                    height = cardH,
-                    faceUp = card != null,
-                    modifier = Modifier
-                        .offset(x = fanStep * index - fanWidth / 2)
-                        .then(fadeModifier),
-                )
+
+            FlightKind.DRAW -> UnoCardFace(
+                card = null,
+                width = cardW,
+                height = cardH,
+                faceUp = false,
+                modifier = fadeModifier,
+            )
+
+            // 换牌直接把头像框里的迷你手牌搬走：大小、间距、叠法都和 CardCountStack 完全一致。
+            FlightKind.SWAP -> {
+                val count = flight.count.coerceAtLeast(1)
+                // 座位卡 54dp 减去左右各 4dp padding 就是头像框里牌位的可用宽度。
+                val slotW = 54.dp - 8.dp
+                val step = if (count <= 1) {
+                    0.dp
+                } else {
+                    ((slotW - miniW) / (count - 1)).coerceIn(0.dp, 4.dp)
+                }
+                val fanWidth = step * (count - 1)
+                repeat(count) { index ->
+                    MiniCardBack(
+                        width = miniW,
+                        height = miniH,
+                        detailed = index == count - 1,
+                        modifier = Modifier
+                            .offset(x = step * index - fanWidth / 2)
+                            .then(fadeModifier),
+                    )
+                }
             }
         }
     }
@@ -1163,7 +1210,11 @@ private fun CardCountStack(
     highlight: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    if (count <= 0) return
+    // 没有牌（含换牌起飞中）也保留牌位高度，头像框不会突然变扁。
+    if (count <= 0) {
+        Spacer(modifier.height(16.dp))
+        return
+    }
     val cardW = 12.dp
     val cardH = 16.dp
     BoxWithConstraints(
@@ -1208,6 +1259,7 @@ private fun PlayerChip(
     turnRemainingMs: Long = -1L,
     turnTotalMs: Long = 0L,
     onCatchUno: () -> Unit,
+    onStackCenter: (Offset) -> Unit = {},
 ) {
     val showTurnArc = player.isTurn && turnRemainingMs >= 0L && turnTotalMs > 0L
     val ring = when {
@@ -1250,7 +1302,8 @@ private fun PlayerChip(
                     highlight = player.cardCount == 1,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp),
+                        .padding(top = 2.dp)
+                        .onGloballyPositioned { onStackCenter(it.centerInRoot()) },
                 )
                 if (!player.connected) {
                     Text(
@@ -1433,7 +1486,7 @@ private fun CenterTable(
                 }
                 // 弃牌顶牌；联机客人播放“飞向中央”的动画时先隐藏新顶牌，避免目的地提前出现一张同样的牌。
                 val top = ui.topCard.takeUnless {
-                    ui.guest && ui.animating && ui.flight?.kind == FlightKind.PLAY
+                    ui.guest && ui.animating && ui.flights.any { f -> f.kind == FlightKind.PLAY }
                 }
                 // 固定 66x96 的槽位：无论有没有顶牌都在，飞牌动画用它作为落点。
                 Box(

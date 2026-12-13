@@ -1017,6 +1017,16 @@ class UnoEngine(
         return true
     }
 
+    /** 仅 debug：直接播一次 0 传牌。 */
+    fun debugForcePass(seat: Int = 0): Boolean {
+        if (!noMercy || phase != RoundPhase.PLAYING) return false
+        if (players.getOrNull(seat) == null) return false
+        val moves = passHands()
+        if (moves.isEmpty()) return false
+        events += UnoEvent.HandsPassed(seat, moves)
+        return true
+    }
+
     /** 仅 debug：直接进入 7 换牌选择。 */
     fun debugForceSwap(seat: Int = 0): Boolean {
         if (!noMercy || phase != RoundPhase.PLAYING) return false

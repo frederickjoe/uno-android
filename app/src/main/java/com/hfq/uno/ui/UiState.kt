@@ -80,7 +80,8 @@ data class GameUi(
     val guest: Boolean = false,
     val busy: Boolean = false,
     val animating: Boolean = false,
-    val flight: CardFlightUi? = null,
+    /** 同时播放的飞行波次；0 传牌时所有玩家的迷你手牌一起飞。 */
+    val flights: List<CardFlightUi> = emptyList(),
     val toast: String? = null,
     /** 每次有人喊 UNO 自增，用于触发全屏特效。 */
     val unoBurstId: Long = 0L,

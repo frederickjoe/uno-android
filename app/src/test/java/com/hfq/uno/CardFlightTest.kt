@@ -6,6 +6,7 @@ import com.hfq.uno.engine.UnoEvent
 import com.hfq.uno.engine.UnoType
 import com.hfq.uno.ui.CardFlightTiming
 import com.hfq.uno.ui.FlightKind
+import com.hfq.uno.ui.flightWaves
 import com.hfq.uno.ui.flightsFromEvents
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -87,8 +88,8 @@ class CardFlightTest {
         assertEquals(0, flights[0].seat)
         assertEquals(1, flights[0].toSeat)
         assertEquals(3, flights[0].count)
-        assertTrue(flights[0].quick)
-        assertEquals(CardFlightTiming.SWAP_CHAIN_MS, CardFlightTiming.durationMs(flights[0]))
+        assertTrue(!flights[0].quick)
+        assertEquals(CardFlightTiming.SWAP_MS, CardFlightTiming.durationMs(flights[0]))
         assertEquals(1, flights[3].seat)
         assertEquals(2, flights[3].toSeat)
         assertEquals(2, flights[3].count)
@@ -96,32 +97,30 @@ class CardFlightTest {
     }
 
     @Test
-    fun swapFlightsCarryMyRealHandButHideOtherSeats() {
+    fun consecutiveSwapsPlayInOneWaveAndDrawsStaySequential() {
         var id = 0L
-        fun number(value: Int) = UnoCard(UnoColor.RED, UnoType.NUMBER, value)
-        val myHand = listOf(number(1), number(2), number(3))
-        val incoming = listOf(number(4), number(5))
-        val flights = flightsFromEvents(
-            events = listOf(
-                UnoEvent.HandsPassed(
-                    seat = 0,
-                    moves = listOf(
-                        UnoEvent.HandMove(source = 0, target = 1, count = 3),
-                        UnoEvent.HandMove(source = 1, target = 0, count = 2),
-                        UnoEvent.HandMove(source = 2, target = 1, count = 4),
-                    ),
-                ),
-            ),
-            mySeat = 0,
-            handBefore = myHand,
-            handAfter = incoming,
-            nextId = { ++id },
+        fun swap(source: Int, target: Int, count: Int) = UnoEvent.HandsPassed(
+            seat = 0,
+            moves = listOf(UnoEvent.HandMove(source, target, count)),
         )
+        val flights = flightsFromEvents(
+            listOf(
+                UnoEvent.Played(0, UnoCard(UnoColor.RED, UnoType.NUMBER, 0), cardIndex = 0),
+                swap(0, 1, 4),
+                swap(1, 2, 5),
+                swap(2, 0, 6),
+                UnoEvent.Drew(seat = 0, count = 2),
+            ),
+        ) { ++id }
+        val waves = flightWaves(flights)
 
-        assertEquals(myHand, flights[0].cards)
-        assertEquals(incoming, flights[1].cards)
-        // 别人的手牌只有张数，不能把正面信息带进 UI。
-        assertEquals(List(4) { null }, flights[2].cards)
+        // 出牌一波，三个玩家的换牌合成一波同时飞，最后两张摸牌各占一波。
+        assertEquals(4, waves.size)
+        assertEquals(1, waves[0].size)
+        assertEquals(3, waves[1].size)
+        assertTrue(waves[1].all { it.kind == FlightKind.SWAP })
+        assertEquals(1, waves[2].size)
+        assertEquals(1, waves[3].size)
     }
 
     @Test

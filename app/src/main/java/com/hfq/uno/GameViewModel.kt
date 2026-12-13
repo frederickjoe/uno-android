@@ -26,9 +26,11 @@ import com.hfq.uno.net.MpHostBridge
 import com.hfq.uno.net.RemoteHuman
 import com.hfq.uno.ui.CardFlightTiming
 import com.hfq.uno.ui.CardFlightUi
+import com.hfq.uno.ui.FlightKind
 import com.hfq.uno.ui.GameUi
 import com.hfq.uno.ui.PlayerUi
 import com.hfq.uno.ui.Screen
+import com.hfq.uno.ui.flightWaves
 import com.hfq.uno.ui.flightsFromEvents
 import com.hfq.uno.ui.formatEvent
 import com.hfq.uno.ui.gameUiFromSnapshot
@@ -54,7 +56,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private var driveJob: Job? = null
     private var animationJob: Job? = null
     private var animationBusy = false
-    private var currentFlight: CardFlightUi? = null
+    private var currentFlights: List<CardFlightUi> = emptyList()
     private var flightIdSeq = 0L
     private var toastJob: Job? = null
     private var toastText: String? = null
@@ -166,7 +168,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         animationJob?.cancel()
         animationJob = null
         animationBusy = false
-        currentFlight = null
+        currentFlights = emptyList()
         toastJob?.cancel()
         toastJob = null
         toastText = null
@@ -410,6 +412,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
     }
 
+    /** 仅 debug：直接播一次 0 传牌，检查所有人的迷你手牌同时飞。 */
+    fun debugPassHands() {
+        val e = engine ?: return
+        val before = e.events.size
+        if (!e.debugForcePass(0)) return
+        afterMutation(before)
+    }
+
     fun debugRouletteChoice() {
         if (engine?.debugForceRoulette(0) == true) {
             refresh()
@@ -530,13 +540,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private fun flightsSince(before: Int): List<CardFlightUi> {
         val e = engine ?: return emptyList()
         if (before < 0 || before >= e.events.size) return emptyList()
-        return flightsFromEvents(
-            events = e.events.drop(before),
-            nextId = { ++flightIdSeq },
-            mySeat = ui.mySeat,
-            handBefore = ui.myHand,
-            handAfter = e.players.getOrNull(ui.mySeat)?.hand?.toList().orEmpty(),
-        )
+        return flightsFromEvents(e.events.drop(before)) { ++flightIdSeq }
     }
 
     /** 出牌起飞的瞬间就把这张牌从手牌/座位张数里拿掉，避免“飞出去的同时还留在手里”。 */
@@ -567,24 +571,26 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private suspend fun playFlights(flights: List<CardFlightUi>) {
         if (flights.isEmpty() && extraFlights.isEmpty()) return
         animationBusy = true
-        var lastFlightId = -1L
+        var lastIds = emptySet<Long>()
         try {
             var batch = flights
             while (true) {
                 // 挑战结算的罚抽要先把底部面板收起，避免面板挡住飞牌。
-                if (batch.any { it.kind == com.hfq.uno.ui.FlightKind.DRAW }) {
+                if (batch.any { it.kind == FlightKind.DRAW }) {
                     ui = ui.copy(challenge = null)
                 }
                 // 换牌时先把 7 的目标选择面板收起，飞牌过程中不再挡住牌桌。
-                if (batch.any { it.kind == com.hfq.uno.ui.FlightKind.SWAP }) {
+                if (batch.any { it.kind == FlightKind.SWAP }) {
                     ui = ui.copy(pendingSwapSeat = -1)
                 }
-                for (flight in batch) {
-                    lastFlightId = flight.id
-                    applyVisualPlay(flight)
-                    currentFlight = flight
-                    ui = ui.copy(animating = true, flight = flight)
-                    delay(CardFlightTiming.durationMs(flight))
+                // 0 传牌是整波同时播放：所有玩家的迷你手牌一起飞。
+                for (wave in flightWaves(batch)) {
+                    lastIds = wave.map { it.id }.toSet()
+                    wave.forEach { applyVisualPlay(it) }
+                    applyVisualSwap(wave)
+                    currentFlights = wave
+                    ui = ui.copy(animating = true, flights = wave)
+                    delay(wave.maxOf { CardFlightTiming.durationMs(it) })
                 }
                 // 播放期间抢 UNO 产生的罚抽飞牌接在后面，不打断当前动画。
                 if (extraFlights.isEmpty()) break
@@ -592,15 +598,26 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 extraFlights.clear()
             }
         } finally {
-            currentFlight = null
+            currentFlights = emptyList()
             animationBusy = false
             // 动画任务被取消时不会走到后面的 refresh()，这里兜底清掉动画态，
             // 避免界面永远停在最后一张飞牌上、所有按钮都点不了。
-            // 只清理自己最后播放的那张，别误伤已经接上的新动画。
-            if (ui.flight?.id == lastFlightId) {
-                ui = ui.copy(animating = false, flight = null)
+            // 只清理自己最后播放的那一波，别误伤已经接上的新动画。
+            if (ui.flights.any { it.id in lastIds }) {
+                ui = ui.copy(animating = false, flights = emptyList())
             }
         }
+    }
+
+    /** 起飞瞬间把源座位的迷你手牌清空，看起来就是头像框里的那叠牌飞了出去。 */
+    private fun applyVisualSwap(wave: List<CardFlightUi>) {
+        val seats = wave.filter { it.kind == FlightKind.SWAP }.map { it.seat }.toSet()
+        if (seats.isEmpty()) return
+        ui = ui.copy(
+            players = ui.players.map {
+                if (it.seat in seats) it.copy(cardCount = 0) else it
+            },
+        )
     }
 
     /** 抢喊/挑战计时如果在飞行动画中到点，先等动画播完再改状态。 */
@@ -641,7 +658,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             toast = toastText,
             busy = thinking || animationBusy,
             animating = animationBusy,
-            flight = currentFlight,
+            flights = currentFlights,
             unoBurstId = unoBurstSeq,
             unoBurstSeat = unoBurstSeat,
             unoBurstCatch = unoBurstCatch,
