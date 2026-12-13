@@ -76,6 +76,9 @@ class MainActivity : ComponentActivity() {
                 "com.hfq.uno.DEBUG_SWAP" -> vm.debugSwapChoice()
                 "com.hfq.uno.DEBUG_ROULETTE" -> vm.debugRouletteChoice()
                 "com.hfq.uno.DEBUG_PASS" -> vm.debugPassHands()
+                "com.hfq.uno.DEBUG_OUT" -> vm.debugEliminate(
+                    seat = intent.getIntExtra("seat", 1),
+                )
             }
         }
     }
@@ -105,6 +108,7 @@ class MainActivity : ComponentActivity() {
                 addAction("com.hfq.uno.DEBUG_SWAP")
                 addAction("com.hfq.uno.DEBUG_ROULETTE")
                 addAction("com.hfq.uno.DEBUG_PASS")
+                addAction("com.hfq.uno.DEBUG_OUT")
             }
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(debugReceiver, filter, Context.RECEIVER_EXPORTED)

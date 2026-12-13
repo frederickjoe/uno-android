@@ -1288,7 +1288,46 @@ private fun PlayerChip(
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(text = player.avatar, fontSize = 19.sp)
+                // 淘汰/离线都盖在头像上，不额外占一行，头像框高度才不会变。
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = player.avatar,
+                        fontSize = 19.sp,
+                        modifier = if (player.out) {
+                            Modifier.graphicsLayer { alpha = 0.3f }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    if (player.out) {
+                        Text(
+                            text = stringResource(R.string.game_eliminated),
+                            color = Color.White,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(UnoColors.Danger.copy(alpha = 0.92f))
+                                .padding(horizontal = 3.dp, vertical = 1.dp),
+                        )
+                    }
+                    if (!player.connected) {
+                        Text(
+                            text = stringResource(R.string.common_offline),
+                            color = Color.White,
+                            fontSize = 7.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 5.dp, y = (-3).dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color(0xCC000000))
+                                .padding(horizontal = 2.dp),
+                        )
+                    }
+                }
                 Text(
                     text = player.name,
                     color = UnoColors.TextPrimary,
@@ -1305,21 +1344,6 @@ private fun PlayerChip(
                         .padding(top = 2.dp)
                         .onGloballyPositioned { onStackCenter(it.centerInRoot()) },
                 )
-                if (!player.connected) {
-                    Text(
-                        text = stringResource(R.string.common_offline),
-                        color = UnoColors.Danger.copy(alpha = 0.85f),
-                        fontSize = 8.sp,
-                    )
-                }
-                if (player.out) {
-                    Text(
-                        text = stringResource(R.string.game_eliminated),
-                        color = UnoColors.Danger,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
             }
 
             if (catchable) {

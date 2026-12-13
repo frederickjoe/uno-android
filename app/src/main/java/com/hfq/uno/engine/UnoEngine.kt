@@ -1017,6 +1017,18 @@ class UnoEngine(
         return true
     }
 
+    /** 仅 debug：直接淘汰某个座位，检查头像上的淘汰标记。 */
+    fun debugEliminate(seat: Int): Boolean {
+        if (phase != RoundPhase.PLAYING) return false
+        val p = players.getOrNull(seat) ?: return false
+        if (p.out) return false
+        p.out = true
+        p.hand.clear()
+        p.calledUno = false
+        events += UnoEvent.PlayerOut(seat)
+        return true
+    }
+
     /** 仅 debug：直接播一次 0 传牌。 */
     fun debugForcePass(seat: Int = 0): Boolean {
         if (!noMercy || phase != RoundPhase.PLAYING) return false

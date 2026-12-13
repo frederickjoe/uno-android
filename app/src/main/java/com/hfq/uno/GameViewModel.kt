@@ -412,6 +412,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
     }
 
+    /** 仅 debug：直接淘汰某个座位，检查头像上的淘汰标记。 */
+    fun debugEliminate(seat: Int = 1) {
+        if (engine?.debugEliminate(seat) == true) {
+            refresh()
+        }
+    }
+
     /** 仅 debug：直接播一次 0 传牌，检查所有人的迷你手牌同时飞。 */
     fun debugPassHands() {
         val e = engine ?: return
