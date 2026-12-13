@@ -698,7 +698,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         while (animationBusy) delay(40)
     }
 
+    /**
+     * 轮盘选完颜色后，当前颜色（辉光、背景）要立刻切过去，
+     * 不能等翻出的牌全部飞完才更新。
+     */
+    private fun applyRouletteColor(eventsBefore: Int) {
+        val e = engine ?: return
+        if (eventsBefore < 0 || eventsBefore >= e.events.size) return
+        e.events.drop(eventsBefore)
+            .filterIsInstance<UnoEvent.RouletteResult>()
+            .lastOrNull()
+            ?.let { ui = ui.copy(currentColor = it.color) }
+    }
+
     private fun afterMutation(eventsBefore: Int) {
+        applyRouletteColor(eventsBefore)
         val flights = flightsSince(eventsBefore)
         driveJob?.cancel()
         driveJob = null
@@ -914,6 +928,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                     } else {
                         e.chooseRouletteColor(choiceSeat, UnoColor.playableColors.random())
                     }
+                    applyRouletteColor(before)
                     playFlights(flightsSince(before))
                     refresh()
                     continue
