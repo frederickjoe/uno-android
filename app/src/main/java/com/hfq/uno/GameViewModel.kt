@@ -271,11 +271,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             return
         }
         // 被抢后红框要立刻消失、抢喊特效也立刻开始，不等罚抽的飞牌动画。
-        refresh()
         if (animationBusy) {
+            // 罚抽的牌还没起飞，先把牌数和牌堆恢复到动画中的显示值，
+            // 等这 2 张接在队列后面逐张飞完再加，避免数字瞬间跳两次。
+            val deckBefore = ui.drawPileCount
+            val countsBefore = ui.players.associate { it.seat to it.cardCount }
+            val handBefore = ui.myHand
+            refresh()
+            ui = ui.copy(
+                drawPileCount = deckBefore,
+                myHand = handBefore,
+                players = ui.players.map { p ->
+                    val shown = countsBefore[p.seat]
+                    if (shown != null && shown != p.cardCount) p.copy(cardCount = shown) else p
+                },
+            )
             // 当前还有飞牌在播：把罚抽飞牌接到队列后面，避免取消当前动画。
             extraFlights.addAll(flightsSince(before))
         } else {
+            refresh()
             afterMutation(before)
         }
     }
@@ -383,8 +397,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
     }
 
-    fun debugForcePenalty() {
-        if (engine?.debugForcePenalty() == true) {
+    fun debugForcePenalty(total: Int = 2) {
+        if (engine?.debugForcePenalty(0, total) == true) {
             refresh()
         }
     }
@@ -575,6 +589,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
     }
 
+    /** 摸牌起飞：牌堆数字立刻 -1。 */
+    private fun applyVisualDrawStart(flight: CardFlightUi) {
+        if (flight.kind != FlightKind.DRAW) return
+        ui = ui.copy(drawPileCount = (ui.drawPileCount - 1).coerceAtLeast(0))
+    }
+
+    /** 摸牌落到座位：该玩家的迷你手牌 +1。 */
+    private fun applyVisualDrawLand(flight: CardFlightUi) {
+        if (flight.kind != FlightKind.DRAW) return
+        val index = ui.players.indexOfFirst { it.seat == flight.seat }
+        if (index < 0) return
+        val players = ui.players.toMutableList()
+        val p = players[index]
+        players[index] = p.copy(cardCount = p.cardCount + 1)
+        ui = ui.copy(players = players)
+    }
+
     private suspend fun playFlights(flights: List<CardFlightUi>) {
         if (flights.isEmpty() && extraFlights.isEmpty()) return
         animationBusy = true
@@ -595,9 +626,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                     lastIds = wave.map { it.id }.toSet()
                     wave.forEach { applyVisualPlay(it) }
                     applyVisualSwap(wave)
+                    // 摸牌一张一张飞：起飞时扣牌堆，落座时把迷你手牌加上去。
+                    wave.forEach { applyVisualDrawStart(it) }
                     currentFlights = wave
                     ui = ui.copy(animating = true, flights = wave)
                     delay(wave.maxOf { CardFlightTiming.durationMs(it) })
+                    wave.forEach { applyVisualDrawLand(it) }
                 }
                 // 播放期间抢 UNO 产生的罚抽飞牌接在后面，不打断当前动画。
                 if (extraFlights.isEmpty()) break
