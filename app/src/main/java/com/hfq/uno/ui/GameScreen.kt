@@ -709,22 +709,24 @@ fun GameScreen(
 
 @Composable
 private fun TopBar(ui: GameUi, onLeave: () -> Unit) {
-    Row(
+    Box(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
+                .align(Alignment.CenterStart)
                 .clip(RoundedCornerShape(9.dp))
                 .clickable(onClick = onLeave)
                 .padding(horizontal = 8.dp, vertical = 5.dp),
         ) {
             Text(text = "‹ " + stringResource(R.string.common_leave), color = UnoColors.Gold, fontSize = 13.sp)
         }
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text(
                 text = stringResource(R.string.game_round, ui.roundNumber.coerceAtLeast(1)),
                 color = UnoColors.TextPrimary,
@@ -739,17 +741,6 @@ private fun TopBar(ui: GameUi, onLeave: () -> Unit) {
                 }) + " · " + stringResource(R.string.game_draw_pile, ui.drawPileCount),
                 color = UnoColors.TextSecondary,
                 fontSize = 10.sp,
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ColorDot(ui.currentColor, 14.dp)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = colorName(ui.currentColor),
-                color = UnoColors.TextPrimary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
             )
         }
     }
