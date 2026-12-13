@@ -23,6 +23,19 @@ data class CardFlightUi(
     val quick: Boolean = false,
 )
 
+/**
+ * 摸牌过程中牌堆显示值的下一步。
+ * - 牌堆还有牌：直接 -1；
+ * - 显示已经是 0、但这次仍然摸出了牌：说明中途发生了洗牌，
+ *   直接跳到洗牌后的新牌堆数（最终牌堆数 + 后面还要摸的张数）。
+ */
+fun nextDeckCount(current: Int, finalDeck: Int, drawsAfter: Int): Int =
+    if (current > 0) {
+        (current - 1).coerceAtLeast(0)
+    } else {
+        (finalDeck + drawsAfter).coerceAtLeast(0)
+    }
+
 object CardFlightTiming {
     const val PLAY_MS = 620L
     const val DRAW_MS = 520L

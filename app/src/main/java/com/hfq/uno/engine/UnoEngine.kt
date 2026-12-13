@@ -1022,6 +1022,14 @@ class UnoEngine(
         return true
     }
 
+    /** 仅 debug：把牌堆削减到指定张数，检查摸空回洗的动画和牌堆数。 */
+    fun debugTrimDrawPile(keep: Int): Boolean {
+        if (phase != RoundPhase.PLAYING) return false
+        if (keep < 0 || keep > drawPile.size) return false
+        while (drawPile.size > keep) drawPile.removeAt(drawPile.lastIndex)
+        return true
+    }
+
     /** 仅 debug：直接淘汰某个座位，检查头像上的淘汰标记。 */
     fun debugEliminate(seat: Int): Boolean {
         if (phase != RoundPhase.PLAYING) return false

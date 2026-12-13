@@ -34,6 +34,7 @@ import com.hfq.uno.ui.flightWaves
 import com.hfq.uno.ui.flightsFromEvents
 import com.hfq.uno.ui.formatEvent
 import com.hfq.uno.ui.gameUiFromSnapshot
+import com.hfq.uno.ui.nextDeckCount
 import com.hfq.uno.ui.playErrorText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -426,6 +427,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
     }
 
+    /** 仅 debug：把牌堆削减到指定张数，检查摸空回洗的动画。 */
+    fun debugTrimDeck(keep: Int = 3) {
+        if (engine?.debugTrimDrawPile(keep) == true) {
+            refresh()
+        }
+    }
+
     /** 仅 debug：直接淘汰某个座位，检查头像上的淘汰标记。 */
     fun debugEliminate(seat: Int = 1) {
         if (engine?.debugEliminate(seat) == true) {
@@ -589,10 +597,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
     }
 
-    /** 摸牌起飞：牌堆数字立刻 -1。 */
-    private fun applyVisualDrawStart(flight: CardFlightUi) {
+    /**
+     * 摸牌起飞：牌堆数字立刻 -1。
+     * 如果显示已经到 0 却还能摸出牌，说明引擎中途回洗过，直接跳到新牌堆数。
+     */
+    private fun applyVisualDrawStart(flight: CardFlightUi, drawsAfter: Int) {
         if (flight.kind != FlightKind.DRAW) return
-        ui = ui.copy(drawPileCount = (ui.drawPileCount - 1).coerceAtLeast(0))
+        val finalDeck = engine?.drawCount ?: ui.drawPileCount
+        ui = ui.copy(drawPileCount = nextDeckCount(ui.drawPileCount, finalDeck, drawsAfter))
     }
 
     /** 摸牌落到座位：该玩家的迷你手牌 +1；自己摸牌时底部的真实牌面也逐张补上。 */
@@ -633,12 +645,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                     ui = ui.copy(pendingSwapSeat = -1)
                 }
                 // 0 传牌是整波同时播放：所有玩家的迷你手牌一起飞。
+                var drawsLeft = batch.count { it.kind == FlightKind.DRAW }
                 for (wave in flightWaves(batch)) {
                     lastIds = wave.map { it.id }.toSet()
                     wave.forEach { applyVisualPlay(it) }
                     applyVisualSwap(wave)
                     // 摸牌一张一张飞：起飞时扣牌堆，落座时把迷你手牌加上去。
-                    wave.forEach { applyVisualDrawStart(it) }
+                    wave.forEach { flight ->
+                        if (flight.kind == FlightKind.DRAW) {
+                            drawsLeft--
+                            applyVisualDrawStart(
+                                flight,
+                                drawsAfter = drawsLeft + extraFlights.count { it.kind == FlightKind.DRAW },
+                            )
+                        }
+                    }
                     currentFlights = wave
                     ui = ui.copy(animating = true, flights = wave)
                     delay(wave.maxOf { CardFlightTiming.durationMs(it) })

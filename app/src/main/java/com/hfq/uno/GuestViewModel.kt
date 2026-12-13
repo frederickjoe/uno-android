@@ -24,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.hfq.uno.ui.gameUiFromSnapshot
+import com.hfq.uno.ui.nextDeckCount
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -258,8 +259,13 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                 currentFlights = wave
                 swapHiddenSeats = wave.filter { it.kind == FlightKind.SWAP }.map { it.seat }.toSet()
                 if (wave.any { it.kind == FlightKind.DRAW }) {
-                    // 牌从牌堆起飞，数字先减 1。
-                    visualDeckCount = ((visualDeckCount ?: baseUi.drawPileCount) - 1).coerceAtLeast(0)
+                    // 牌从牌堆起飞，数字先减 1；显示到 0 还有牌飞说明洗过牌，跳到新牌堆数。
+                    val drawsAfter = flightQueue.count { it.kind == FlightKind.DRAW }
+                    visualDeckCount = nextDeckCount(
+                        current = visualDeckCount ?: baseUi.drawPileCount,
+                        finalDeck = baseUi.drawPileCount,
+                        drawsAfter = drawsAfter,
+                    )
                 }
                 animating = true
                 render()

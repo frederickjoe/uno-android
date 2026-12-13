@@ -8,6 +8,7 @@ import com.hfq.uno.ui.CardFlightTiming
 import com.hfq.uno.ui.FlightKind
 import com.hfq.uno.ui.flightWaves
 import com.hfq.uno.ui.flightsFromEvents
+import com.hfq.uno.ui.nextDeckCount
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -151,5 +152,15 @@ class CardFlightTest {
         val decoded = UnoEvent.fromJson(event.toJson()) as UnoEvent.Played
         assertEquals(6, decoded.cardIndex)
         assertEquals(card, decoded.card)
+    }
+
+    @Test
+    fun deckCountDropsPerCardAndJumpsAfterReshuffle() {
+        // 普通摸牌：每张 -1。
+        assertEquals(4, nextDeckCount(5, 80, 12))
+        assertEquals(0, nextDeckCount(1, 80, 12))
+        // 已经显示 0 却还能摸出牌：说明洗过牌，跳到新牌堆数再继续减。
+        assertEquals(92, nextDeckCount(0, 80, 12))
+        assertEquals(80, nextDeckCount(0, 80, 0))
     }
 }

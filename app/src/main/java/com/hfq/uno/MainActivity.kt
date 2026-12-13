@@ -81,6 +81,9 @@ class MainActivity : ComponentActivity() {
                 "com.hfq.uno.DEBUG_OUT" -> vm.debugEliminate(
                     seat = intent.getIntExtra("seat", 1),
                 )
+                "com.hfq.uno.DEBUG_DECK" -> vm.debugTrimDeck(
+                    keep = intent.getIntExtra("count", 3),
+                )
             }
         }
     }
@@ -111,6 +114,7 @@ class MainActivity : ComponentActivity() {
                 addAction("com.hfq.uno.DEBUG_ROULETTE")
                 addAction("com.hfq.uno.DEBUG_PASS")
                 addAction("com.hfq.uno.DEBUG_OUT")
+                addAction("com.hfq.uno.DEBUG_DECK")
             }
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(debugReceiver, filter, Context.RECEIVER_EXPORTED)
