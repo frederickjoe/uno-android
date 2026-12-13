@@ -521,4 +521,23 @@ class UnoEngineTest {
         val obj = JSONObject(snapshot.toString())
         assertNotNull(obj.getJSONArray("events"))
     }
+
+    @Test
+    fun drawPileCountRecoversAfterReshuffle() {
+        val e = engine(2)
+        e.drawPile.clear()
+        e.discardPile += listOf(
+            UnoCard(UnoColor.RED, UnoType.NUMBER, 1),
+            UnoCard(UnoColor.BLUE, UnoType.NUMBER, 2),
+            UnoCard(UnoColor.GREEN, UnoType.NUMBER, 3),
+        )
+        val lastTop = e.topCard!!
+        assertEquals(0, e.drawCount)
+
+        assertTrue(e.drawCard(e.currentSeat).ok)
+
+        // 弃牌堆除顶牌外的 3 张洗回牌堆，摸走 1 张后仍有 2 张，计数不会停在 0。
+        assertEquals(2, e.drawCount)
+        assertEquals(lastTop, e.topCard)
+    }
 }
