@@ -517,11 +517,13 @@ class UnoEngine(
                             events += UnoEvent.HandsPassed(seat, moves)
                             if (phase == RoundPhase.PLAYING) advanceAfter(seat)
                         }
-                        // 7：出牌者选择一名玩家交换手牌。
+                        // 7：出牌者选择一名玩家交换手牌；最后一张 7 直接获胜，不再换牌。
                         7 -> {
-                            pendingSwapSeat = seat
-                            currentSeat = seat
-                            events += UnoEvent.SwapPending(seat)
+                            if (p.hand.isNotEmpty()) {
+                                pendingSwapSeat = seat
+                                currentSeat = seat
+                                events += UnoEvent.SwapPending(seat)
+                            }
                         }
                         else -> advanceAfter(seat)
                     }

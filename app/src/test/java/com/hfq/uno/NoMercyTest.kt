@@ -172,6 +172,22 @@ class NoMercyTest {
     }
 
     @Test
+    fun sevenAsLastCardWinsWithoutSwap() {
+        val e = engine(3)
+        val seat = e.currentSeat
+        val color = e.currentColor
+        // 7 是最后一张：出完立即获胜，强制换牌不再执行。
+        e.give(seat, UnoCard(color, UnoType.NUMBER, 7))
+        e.players[seat].calledUno = true
+        assertTrue(e.playCard(seat, 0).ok)
+        assertEquals(RoundPhase.ROUND_OVER, e.phase)
+        assertEquals(seat, e.winnerSeat)
+        assertEquals(-1, e.pendingSwapSeat)
+        assertNull(e.events.filterIsInstance<UnoEvent.SwapPending>().lastOrNull())
+        assertTrue(e.chooseSwapTarget(seat, e.nextSeat(seat)).ok.not())
+    }
+
+    @Test
     fun sevenSwapsHands() {
         val e = engine(3)
         val seat = e.currentSeat
