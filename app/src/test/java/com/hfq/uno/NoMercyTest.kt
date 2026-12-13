@@ -453,6 +453,47 @@ class NoMercyTest {
     }
 
     @Test
+    fun eliminatedHandIsSetAsideUntilReshuffle() {
+        val e = engine(3)
+        val victim = e.nextSeat(e.currentSeat)
+        assertTrue(e.debugFillHand(victim, 6))
+        assertTrue(e.debugEliminate(victim))
+        assertEquals(6, e.setAsidePile.size)
+        assertTrue(e.players[victim].hand.isEmpty())
+
+        e.drawPile.clear()
+        val top = e.topCard!!
+        e.reshuffleDiscardIntoDraw()
+        // 弃牌堆顶牌留在桌上，淘汰扣下的 6 张洗回新牌堆。
+        assertEquals(top, e.topCard)
+        assertEquals(1, e.discardPile.size)
+        assertEquals(6, e.drawPile.size)
+        assertTrue(e.setAsidePile.isEmpty())
+    }
+
+    @Test
+    fun reshuffleKeepsTopDiscardAndRecyclesTheRest() {
+        val e = engine(3)
+        e.drawPile.clear()
+        val extra = listOf(
+            UnoCard(UnoColor.RED, UnoType.NUMBER, 2),
+            UnoCard(UnoColor.BLUE, UnoType.NUMBER, 3),
+            UnoCard(UnoColor.GREEN, UnoType.NUMBER, 4),
+        )
+        e.discardPile.addAll(extra)
+        // 弃牌堆最上面那张必须留在桌上，其余才洗回牌堆。
+        val top = e.topCard!!
+
+        e.reshuffleDiscardIntoDraw()
+
+        assertEquals(top, e.topCard)
+        assertEquals(1, e.discardPile.size)
+        // 原来的顶牌 + 两张新加的弃牌都洗回牌堆，共 3 张。
+        assertEquals(extra.size, e.drawPile.size)
+        assertTrue(e.drawPile.containsAll(extra.filter { it != top }))
+    }
+
+    @Test
     fun reaching25CardsEliminatesAndEndsTwoPlayerRound() {
         val e = engine(2)
         val loser = e.nextSeat(e.currentSeat)

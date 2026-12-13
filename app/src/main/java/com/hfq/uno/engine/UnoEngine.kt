@@ -313,7 +313,7 @@ private fun movesFromJson(arr: JSONArray?): List<UnoEvent.HandMove> = buildList 
  * - 剩一张牌时必须先喊 UNO，否则别人可以抢喊，目标罚抽 2 张。
  * - 万能 +4 打出后先进入挑战窗口：目标接受则抽 4，挑战成功让出牌者抽 4，
  *   挑战失败则目标抽 6。挑战判定只使用出 +4 之前的手牌和颜色。
- * - 牌堆用完时把弃牌堆除顶牌外洗回牌堆。
+ * - 牌堆用完时保留弃牌堆顶牌，其余弃牌和淘汰玩家扣下的手牌洗回牌堆。
  */
 class UnoEngine(
     val config: UnoConfig,
@@ -322,6 +322,8 @@ class UnoEngine(
     val players: MutableList<UnoPlayer> = mutableListOf()
     val drawPile: MutableList<UnoCard> = mutableListOf()
     val discardPile: MutableList<UnoCard> = mutableListOf()
+    /** 淘汰玩家扣下的手牌：牌堆摸空时和弃牌一起洗回牌堆（官方 No Mercy 规则）。 */
+    internal val setAsidePile: MutableList<UnoCard> = mutableListOf()
     val events: MutableList<UnoEvent> = mutableListOf()
 
     var currentColor: UnoColor = UnoColor.RED
@@ -419,6 +421,7 @@ class UnoEngine(
             it.out = false
         }
         drawPile.clear()
+        setAsidePile.clear()
         drawPile += buildDeck(config.mode)
         drawPile.shuffle(rng)
         repeat(config.startingHand) {
@@ -1025,6 +1028,7 @@ class UnoEngine(
         val p = players.getOrNull(seat) ?: return false
         if (p.out) return false
         p.out = true
+        setAsidePile += p.hand
         p.hand.clear()
         p.calledUno = false
         events += UnoEvent.PlayerOut(seat)
@@ -1113,6 +1117,7 @@ class UnoEngine(
         val p = players.getOrNull(seat) ?: return false
         if (p.out || p.hand.size < 25) return false
         p.out = true
+        setAsidePile += p.hand
         p.hand.clear()
         p.calledUno = false
         events += UnoEvent.PlayerOut(seat)
@@ -1137,12 +1142,17 @@ class UnoEngine(
         return drawPile.removeAt(drawPile.lastIndex)
     }
 
-    private fun reshuffleDiscardIntoDraw() {
-        if (discardPile.size <= 1) return
-        val top = discardPile.removeAt(discardPile.lastIndex)
-        val recycled = discardPile.toMutableList()
+    /**
+     * 牌堆摸空：保留弃牌堆顶牌，其余弃牌和淘汰玩家扣下的手牌一起洗回牌堆。
+     * 只有顶牌且没有扣牌时确实无牌可摸，由调用方处理拿不到牌的情况。
+     */
+    internal fun reshuffleDiscardIntoDraw() {
+        val top = discardPile.removeLastOrNull()
+        val recycled = (discardPile + setAsidePile).toMutableList()
         discardPile.clear()
-        discardPile += top
+        setAsidePile.clear()
+        if (top != null) discardPile += top
+        if (recycled.isEmpty()) return
         recycled.shuffle(rng)
         drawPile += recycled
     }

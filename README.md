@@ -71,7 +71,7 @@ export BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0
 ```bash
 cd <项目根目录>
 
-# 63 个单元测试
+# 65 个单元测试
 $GRADLE -p . testDebugUnitTest --console=plain
 
 # Debug APK
