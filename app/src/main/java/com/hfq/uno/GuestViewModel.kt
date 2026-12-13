@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hfq.uno.engine.Difficulty
+import com.hfq.uno.engine.UnoCard
 import com.hfq.uno.engine.UnoColor
 import com.hfq.uno.engine.UnoEvent
 import com.hfq.uno.net.Mp
@@ -41,6 +42,8 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     // 摸牌动画期间的临时显示：牌堆数字随着起飞逐张减少，迷你手牌等落地才逐个增加。
     private var visualDeckCount: Int? = null
     private val pendingLands = mutableMapOf<Int, Int>()
+    // 自己刚摸到、还没落地的牌：先藏起来，随每张飞牌落地再露出来。
+    private val pendingMyDraws = mutableListOf<UnoCard>()
     private var flightJob: Job? = null
     private var flightIdSeq = 0L
     private var seenRound = -1
@@ -97,6 +100,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         swapHiddenSeats = emptySet()
         visualDeckCount = null
         pendingLands.clear()
+        pendingMyDraws.clear()
         animating = false
         seenRound = -1
         seenEventTotal = 0
@@ -132,13 +136,15 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         } else {
             total
         }
+        val sameRound = parsed.roundNumber == seenRound
         val newEvents = parsed.rawEvents.takeLast(newCount.coerceAtMost(parsed.rawEvents.size))
-        if (parsed.roundNumber != seenRound) {
+        if (!sameRound) {
             if (sessionLog.isNotEmpty()) sessionLog.addLast("")
             // 新一局不重播上一局没播完的动画，避免牌数和牌堆显示错位。
             flightQueue.clear()
             visualDeckCount = null
             pendingLands.clear()
+            pendingMyDraws.clear()
         }
         newEvents.forEach {
             sessionLog.addLast(formatEvent(parsed.players, it))
@@ -168,10 +174,23 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         val drawFlights = flights.filter { it.kind == FlightKind.DRAW }
         if (drawFlights.isNotEmpty() && visualDeckCount == null) {
             // 快照给的是摸完后的牌堆数，这里先回到起飞前的数字，再逐张往下减。
-            visualDeckCount = ui.drawPileCount
+            visualDeckCount = if (sameRound) {
+                ui.drawPileCount
+            } else {
+                // 新一局第一份快照：直接用快照的牌堆数加回还没飞完的张数。
+                parsed.drawPileCount + drawFlights.size
+            }
         }
         drawFlights.forEach { flight ->
             pendingLands[flight.seat] = (pendingLands[flight.seat] ?: 0) + 1
+        }
+        // 只藏起自己这次新摸到的牌；已经显示的和已经在等待队列里的都不重复藏。
+        if (sameRound && drawFlights.any { it.seat == mySeat }) {
+            val known = (ui.myHand + pendingMyDraws).toMutableList()
+            parsed.myHand.forEach { card ->
+                val at = known.indexOf(card)
+                if (at >= 0) known.removeAt(at) else pendingMyDraws += card
+            }
         }
         flightQueue.addAll(flights)
         if (flightQueue.isEmpty() && flightJob == null) animating = false
@@ -205,7 +224,18 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                 if (it.seat in swapHiddenSeats) it.copy(cardCount = 0) else it
             }
         }
+        var hand = baseUi.myHand
+        if (pendingMyDraws.isNotEmpty()) {
+            val remove = pendingMyDraws.toMutableList()
+            val kept = ArrayList<UnoCard>(baseUi.myHand.size)
+            baseUi.myHand.forEach { card ->
+                val at = remove.indexOf(card)
+                if (at >= 0) remove.removeAt(at) else kept += card
+            }
+            hand = kept
+        }
         ui = baseUi.copy(
+            myHand = hand,
             players = players,
             drawPileCount = visualDeckCount ?: baseUi.drawPileCount,
             toast = ui.toast,
@@ -236,10 +266,13 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                 delay(wave.maxOf { CardFlightTiming.durationMs(it) })
                 val draws = wave.filter { it.kind == FlightKind.DRAW }
                 if (draws.isNotEmpty()) {
-                    // 牌落到座位，迷你手牌才 +1。
+                    // 牌落到座位，迷你手牌才 +1；自己摸的牌同时在大牌里露出来。
                     draws.forEach { flight ->
                         val pending = pendingLands[flight.seat] ?: 0
                         if (pending > 0) pendingLands[flight.seat] = pending - 1
+                        if (flight.seat == mySeat && pendingMyDraws.isNotEmpty()) {
+                            pendingMyDraws.removeAt(0)
+                        }
                     }
                     render()
                 }
@@ -249,6 +282,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
             animating = false
             visualDeckCount = null
             pendingLands.clear()
+            pendingMyDraws.clear()
             render()
             flightJob = null
         }
@@ -262,6 +296,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         swapHiddenSeats = emptySet()
         visualDeckCount = null
         pendingLands.clear()
+        pendingMyDraws.clear()
         animating = false
         sessionLog.clear()
         baseUi = GameUi()
@@ -333,6 +368,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         swapHiddenSeats = emptySet()
         visualDeckCount = null
         pendingLands.clear()
+        pendingMyDraws.clear()
         animating = false
         mp.guestLeave()
         baseUi = GameUi()

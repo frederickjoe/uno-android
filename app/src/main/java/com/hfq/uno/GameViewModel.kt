@@ -595,15 +595,26 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         ui = ui.copy(drawPileCount = (ui.drawPileCount - 1).coerceAtLeast(0))
     }
 
-    /** 摸牌落到座位：该玩家的迷你手牌 +1。 */
+    /** 摸牌落到座位：该玩家的迷你手牌 +1；自己摸牌时底部的真实牌面也逐张补上。 */
     private fun applyVisualDrawLand(flight: CardFlightUi) {
         if (flight.kind != FlightKind.DRAW) return
         val index = ui.players.indexOfFirst { it.seat == flight.seat }
-        if (index < 0) return
-        val players = ui.players.toMutableList()
-        val p = players[index]
-        players[index] = p.copy(cardCount = p.cardCount + 1)
-        ui = ui.copy(players = players)
+        if (index >= 0) {
+            val players = ui.players.toMutableList()
+            val p = players[index]
+            players[index] = p.copy(cardCount = p.cardCount + 1)
+            ui = ui.copy(players = players)
+        }
+        if (flight.seat == ui.mySeat) {
+            // 引擎里已经摸完了，从当前手牌里找第一张界面上还没有的牌补进来。
+            val engineHand = engine?.players?.getOrNull(ui.mySeat)?.hand.orEmpty()
+            val missing = engineHand.firstOrNull { card ->
+                ui.myHand.count { it == card } < engineHand.count { it == card }
+            }
+            if (missing != null) {
+                ui = ui.copy(myHand = ui.myHand + missing)
+            }
+        }
     }
 
     private suspend fun playFlights(flights: List<CardFlightUi>) {
