@@ -1018,6 +1018,11 @@ class UnoEngine(
         p.hand += UnoCard(colors.first(), UnoType.DISCARD_ALL)
         p.hand += UnoCard(colors.first(), UnoType.SKIP)
         p.hand += UnoCard(colors.first(), UnoType.SKIP_EVERYONE)
+        // 7 / 0 的特殊角标也要能直接检查。
+        p.hand += UnoCard(colors[0], UnoType.NUMBER, 7)
+        p.hand += UnoCard(colors[1], UnoType.NUMBER, 0)
+        p.hand += UnoCard(colors[2], UnoType.NUMBER, 7)
+        p.hand += UnoCard(colors[3], UnoType.NUMBER, 0)
         p.calledUno = false
         return true
     }

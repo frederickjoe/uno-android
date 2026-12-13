@@ -114,7 +114,7 @@ fun UnoCardFace(
                 if (frontCard.isWild) drawWildWhiteOval(mercy) else drawSwoosh(mercy)
                 if (mercy) drawCornerVignette()
                 drawCenterSymbol(frontCard, numberLayout, centerText)
-                drawCornerIndices(frontCard, cornerLayout)
+                drawCornerIndices(frontCard, cornerLayout, mercy)
             }
             if (dimmed) {
                 Box(Modifier.fillMaxSize().background(Color(0x99000000)))
@@ -242,7 +242,7 @@ private fun DrawScope.drawCenterSymbol(
     }
 }
 
-private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult) {
+private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult, mercy: Boolean) {
     // 普通万能牌的迷你四色角标往中间收；反转牌的双箭头比较高，也往下挪一点。
     val cornerY = when (card.type) {
         UnoType.WILD -> 0.155f
@@ -278,6 +278,120 @@ private fun DrawScope.drawCornerIndices(card: UnoCard, layout: TextLayoutResult)
     } else {
         drawOutlinedText(layout, topLeft, outline = size.width * 0.010f)
         drawOutlinedText(layout, bottomRight, outline = size.width * 0.010f, rotation = 180f)
+        // No Mercy 的 7 / 0 有自己的特殊作用，小数字下面再画一个对应图标。
+        if (mercy && card.type == UnoType.NUMBER && (card.number == 0 || card.number == 7)) {
+            val unit = size.width * 0.115f
+            if (card.number == 7) {
+                drawSwapHandsCornerIcon(topLeft, layout, unit, rotation = 0f)
+                drawSwapHandsCornerIcon(bottomRight, layout, unit, rotation = 180f)
+            } else {
+                drawPassHandsCornerIcon(topLeft, layout, unit, rotation = 0f)
+                drawPassHandsCornerIcon(bottomRight, layout, unit, rotation = 180f)
+            }
+        }
+    }
+}
+
+/** No Mercy 7 角标：左右分开的双向换牌箭头。 */
+private fun DrawScope.drawSwapHandsCornerIcon(
+    numberCenter: Offset,
+    layout: TextLayoutResult,
+    unit: Float,
+    rotation: Float,
+) {
+    val center = Offset(
+        numberCenter.x,
+        numberCenter.y + layout.size.height / 2f + size.width * 0.025f + unit * 0.24f,
+    )
+    val headLen = unit * 0.22f
+    val headHalf = unit * 0.24f
+    val shaft = unit * 0.11f
+    val gap = unit * 0.10f
+    val outline = unit * 0.11f
+    rotate(rotation, pivot = numberCenter) {
+        fun arrow(sign: Float) {
+            val tipX = center.x + sign * unit * 0.5f
+            val baseX = tipX - sign * headLen
+            val innerX = center.x + sign * gap
+            val path = Path().apply {
+                moveTo(tipX, center.y)
+                lineTo(baseX, center.y - headHalf)
+                lineTo(baseX, center.y - shaft / 2f)
+                lineTo(innerX, center.y - shaft / 2f)
+                lineTo(innerX, center.y + shaft / 2f)
+                lineTo(baseX, center.y + shaft / 2f)
+                lineTo(baseX, center.y + headHalf)
+                close()
+            }
+            drawPath(
+                path,
+                Color.Black,
+                style = Stroke(width = outline * 2f, join = StrokeJoin.Round, cap = StrokeCap.Round),
+            )
+            drawPath(path, Color.White)
+        }
+        arrow(-1f)
+        arrow(1f)
+    }
+}
+
+/** No Mercy 0 角标：两段圆弧 + 两个箭头，表示所有手牌传给下家。 */
+private fun DrawScope.drawPassHandsCornerIcon(
+    numberCenter: Offset,
+    layout: TextLayoutResult,
+    unit: Float,
+    rotation: Float,
+) {
+    val center = Offset(
+        numberCenter.x,
+        numberCenter.y + layout.size.height / 2f + size.width * 0.025f + unit * 0.36f,
+    )
+    val radius = unit * 0.34f
+    val stroke = unit * 0.11f
+    val headLen = unit * 0.20f
+    val headHalf = unit * 0.16f
+    val outline = unit * 0.11f
+    rotate(rotation, pivot = numberCenter) {
+        fun ring(start: Float, sweep: Float) {
+            val topLeft = Offset(center.x - radius, center.y - radius)
+            val arcSize = Size(radius * 2f, radius * 2f)
+            drawArc(
+                Color.Black, start, sweep, false, topLeft, arcSize,
+                style = Stroke(width = stroke * 2f + outline, cap = StrokeCap.Round),
+            )
+            drawArc(
+                Color.White, start, sweep, false, topLeft, arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+        }
+        fun head(angleDeg: Float) {
+            val a = angleDeg * (Math.PI / 180.0)
+            val px = center.x + radius * cos(a).toFloat()
+            val py = center.y + radius * sin(a).toFloat()
+            // drawArc 的正角度是顺时针，终点切线为 (-sin, cos)。
+            val tx = -sin(a).toFloat()
+            val ty = cos(a).toFloat()
+            val nx = cos(a).toFloat()
+            val ny = sin(a).toFloat()
+            fun triangle(scale: Float, color: Color) {
+                val tip = Offset(px + tx * headLen * scale, py + ty * headLen * scale)
+                val base = Offset(px - tx * headLen * 0.25f * scale, py - ty * headLen * 0.25f * scale)
+                val half = headHalf * scale
+                val path = Path().apply {
+                    moveTo(tip.x, tip.y)
+                    lineTo(base.x + nx * half, base.y + ny * half)
+                    lineTo(base.x - nx * half, base.y - ny * half)
+                    close()
+                }
+                drawPath(path, color)
+            }
+            triangle(1.55f, Color.Black)
+            triangle(1f, Color.White)
+        }
+        ring(40f, 120f)
+        ring(220f, 120f)
+        head(160f)
+        head(340f)
     }
 }
 
