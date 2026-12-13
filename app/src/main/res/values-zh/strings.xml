@@ -132,7 +132,6 @@
     <string name="game_swap_waiting">等待 %1$s 选择换牌对象…</string>
     <string name="game_eliminated">已淘汰</string>
     <string name="game_mercy_rule">手牌达到 25 张就会被淘汰。</string>
-    <string name="game_no_mercy_badge">NO MERCY</string>
 
     <string name="log_played">%1$s 出了 %2$s</string>
     <string name="log_played_color">%1$s 出了 %2$s，并选择了%3$s</string>

@@ -732,13 +732,12 @@ private fun TopBar(ui: GameUi, onLeave: () -> Unit) {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = (if (ui.noMercy) stringResource(R.string.game_no_mercy_badge) + " · " else "") +
-                    if (ui.direction > 0) {
-                        stringResource(R.string.game_direction_clockwise)
-                    } else {
-                        stringResource(R.string.game_direction_counter)
-                    } + " · " + stringResource(R.string.game_draw_pile, ui.drawPileCount),
-                color = if (ui.noMercy) UnoColors.Gold.copy(alpha = 0.9f) else UnoColors.TextSecondary,
+                text = (if (ui.direction > 0) {
+                    stringResource(R.string.game_direction_clockwise)
+                } else {
+                    stringResource(R.string.game_direction_counter)
+                }) + " · " + stringResource(R.string.game_draw_pile, ui.drawPileCount),
+                color = UnoColors.TextSecondary,
                 fontSize = 10.sp,
             )
         }

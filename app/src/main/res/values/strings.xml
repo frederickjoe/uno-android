@@ -132,7 +132,6 @@
     <string name="game_swap_waiting">Waiting for %1$s to choose who to swap hands with…</string>
     <string name="game_eliminated">Out</string>
     <string name="game_mercy_rule">Reach 25 cards and you are out.</string>
-    <string name="game_no_mercy_badge">NO MERCY</string>
 
     <string name="log_played">%1$s played %2$s</string>
     <string name="log_played_color">%1$s played %2$s and chose %3$s</string>
