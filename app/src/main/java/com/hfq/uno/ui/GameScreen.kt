@@ -474,6 +474,28 @@ fun GameScreen(
                         modifier = Modifier.matchParentSize(),
                     )
                 }
+                // 先画座位环，再画牌桌中央：中央的黄色提示文字永远盖在头像框/迷你手牌上面，
+                // 不会出现被两边的迷你牌堆挡住的情况。
+                SeatRing(
+                    ui = ui,
+                    onCatchUno = onCatchUno,
+                    containerWidth = maxWidth,
+                    containerHeight = maxHeight,
+                    onStackCenter = { seat, offset -> seatStackCenters[seat] = offset },
+                )
+                // 摸牌的飞行层压在中央提示文字下面：罚抽很多张时，
+                // 一张张飞向自己的牌不会把黄色提示文字盖住。
+                CardFlightLayer(
+                    ui = ui,
+                    containerWidth = maxWidth,
+                    containerHeight = maxHeight,
+                    drawPileCenter = drawPileCenter?.toContainerDp(containerOrigin, density),
+                    discardCenter = discardCenter?.toContainerDp(containerOrigin, density),
+                    stackCenters = seatStackCenters.mapValues { (_, offset) ->
+                        offset.toContainerDp(containerOrigin, density)
+                    },
+                    drawOnly = true,
+                )
                 CenterTable(
                     ui = ui,
                     onDraw = onDraw,
@@ -485,13 +507,7 @@ fun GameScreen(
                         .align(Alignment.Center)
                         .widthIn(max = 300.dp),
                 )
-                SeatRing(
-                    ui = ui,
-                    onCatchUno = onCatchUno,
-                    containerWidth = maxWidth,
-                    containerHeight = maxHeight,
-                    onStackCenter = { seat, offset -> seatStackCenters[seat] = offset },
-                )
+                // 出牌/换牌仍然在中央牌桌上面，出牌落点能准确盖到顶牌。
                 CardFlightLayer(
                     ui = ui,
                     containerWidth = maxWidth,
@@ -501,6 +517,7 @@ fun GameScreen(
                     stackCenters = seatStackCenters.mapValues { (_, offset) ->
                         offset.toContainerDp(containerOrigin, density)
                     },
+                    drawOnly = false,
                 )
                 UnoCallBurst(
                     ui = ui,
@@ -1050,9 +1067,11 @@ private fun CardFlightLayer(
     drawPileCenter: DpOffset? = null,
     discardCenter: DpOffset? = null,
     stackCenters: Map<Int, DpOffset> = emptyMap(),
+    drawOnly: Boolean = false,
 ) {
-    if (ui.flights.isEmpty()) return
-    ui.flights.forEach { flight ->
+    val flights = ui.flights.filter { (it.kind == FlightKind.DRAW) == drawOnly }
+    if (flights.isEmpty()) return
+    flights.forEach { flight ->
         CardFlight(
             ui = ui,
             flight = flight,
@@ -1638,10 +1657,18 @@ private fun CenterTable(
                 color = if (ui.isMyTurn) UnoColors.Gold else UnoColors.TextSecondary,
                 fontSize = 12.sp,
                 fontWeight = if (ui.isMyTurn) FontWeight.Bold else FontWeight.Normal,
+                // 摸牌飞牌从文字下方经过；加一点阴影，文字始终清楚。
+                style = TextStyle(
+                    shadow = Shadow(
+                        color = Color(0xB3000000),
+                        offset = Offset(1.2f, 1.6f),
+                        blurRadius = 2f,
+                    ),
+                ),
                 textAlign = TextAlign.Center,
                 // 固定两行高度：说明文字换行时不会把上面的牌堆和顶牌顶上去。
-                // 宽度收在左右座位卡之间，长文案换行也不会压到两边头像。
-                modifier = Modifier.widthIn(max = 220.dp),
+                // 宽度收在左右座位卡之间（12 人局约 204dp），长文案宁可换行也不压到迷你牌堆。
+                modifier = Modifier.widthIn(max = 190.dp),
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
