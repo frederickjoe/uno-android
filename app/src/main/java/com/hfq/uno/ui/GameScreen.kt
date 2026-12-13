@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -38,8 +39,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -55,6 +58,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -65,8 +69,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -91,6 +97,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -1251,6 +1258,88 @@ private fun CardCountStack(
     }
 }
 
+/**
+ * 淘汰印章：中空红色描边 + 做旧缺口 + 微微倾斜，直接盖在头像上，不额外占高度。
+ * 造型参考德州扑克的出局章。
+ */
+@Composable
+private fun EliminatedStamp(modifier: Modifier = Modifier) {
+    val ink = Color(0xFFC0473C)
+    val scale = remember { Animatable(1.9f) }
+    val alpha = remember { Animatable(0f) }
+    val spin = remember { Animatable(-30f) }
+    LaunchedEffect(Unit) {
+        launch { alpha.animateTo(1f, tween(110)) }
+        launch { spin.animateTo(-14f, tween(320, easing = FastOutSlowInEasing)) }
+        // 先加速压下，轻微压扁回弹一下，再落定，模拟盖章的「啪」一下。
+        scale.animateTo(
+            targetValue = 1f,
+            animationSpec = keyframes {
+                durationMillis = 360
+                1.9f at 0
+                0.90f at 220 using FastOutLinearInEasing
+                1.05f at 290
+                1f at 360
+            },
+        )
+    }
+    Box(
+        modifier
+            .wrapContentSize(Alignment.Center, unbounded = true)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = spin.value
+                this.alpha = alpha.value
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+                // 做旧：在描边和笔画边缘挖掉一些小缺口，像真的盖上去的章。
+                val unit = size.minDimension
+                fun speck(px: Float, py: Float, r: Float, a: Float) {
+                    drawCircle(
+                        color = Color.Black,
+                        radius = unit * r,
+                        center = Offset(size.width * px, size.height * py),
+                        alpha = a,
+                        blendMode = BlendMode.DstOut,
+                    )
+                }
+                // 缺口主要落在描边上，笔画里只点两个很小的，保证还能读清。
+                speck(0.05f, 0.16f, 0.050f, 0.95f)
+                speck(0.50f, 0.03f, 0.035f, 0.90f)
+                speck(0.95f, 0.32f, 0.045f, 0.90f)
+                speck(0.72f, 0.97f, 0.040f, 0.90f)
+                speck(0.03f, 0.72f, 0.032f, 0.90f)
+                speck(0.36f, 0.55f, 0.020f, 0.65f)
+                speck(0.64f, 0.42f, 0.018f, 0.60f)
+                drawLine(
+                    color = Color.Black,
+                    start = Offset(size.width * 0.76f, size.height * 0.04f),
+                    end = Offset(size.width * 0.97f, size.height * 0.26f),
+                    strokeWidth = unit * 0.020f,
+                    alpha = 0.55f,
+                    blendMode = BlendMode.DstOut,
+                )
+            }
+            .border(1.5.dp, ink, RoundedCornerShape(3.dp))
+            .padding(horizontal = 4.dp, vertical = 1.5.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.game_eliminated),
+            color = ink,
+            fontSize = 9.sp,
+            lineHeight = 10.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1,
+            style = TextStyle(
+                shadow = Shadow(Color(0xA6000000), Offset(0.8f, 0.8f), 0f),
+            ),
+        )
+    }
+}
+
 @Composable
 private fun PlayerChip(
     player: PlayerUi,
@@ -1294,23 +1383,13 @@ private fun PlayerChip(
                         text = player.avatar,
                         fontSize = 19.sp,
                         modifier = if (player.out) {
-                            Modifier.graphicsLayer { alpha = 0.3f }
+                            Modifier.graphicsLayer { alpha = 0.5f }
                         } else {
                             Modifier
                         },
                     )
                     if (player.out) {
-                        Text(
-                            text = stringResource(R.string.game_eliminated),
-                            color = Color.White,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(UnoColors.Danger.copy(alpha = 0.92f))
-                                .padding(horizontal = 3.dp, vertical = 1.dp),
-                        )
+                        EliminatedStamp()
                     }
                     if (!player.connected) {
                         Text(
