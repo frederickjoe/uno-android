@@ -1208,7 +1208,11 @@ class UnoEngine(
                 val hand = JSONArray()
                 p.hand.forEach { hand.put(it.toJson()) }
                 obj.put("hand", hand)
-                obj.put("playable", JSONArray(playableIndices(p.seat).toList()))
+                // 挑战 / 7 换牌 / 颜色轮盘 / 回合结束时所有手牌都不可出，不把可出牌下发给 UI。
+                val handLocked = challenge != null || pendingSwapSeat >= 0 || rouletteSeat >= 0 ||
+                    phase != RoundPhase.PLAYING
+                val playable = if (handLocked) emptyList() else playableIndices(p.seat).toList()
+                obj.put("playable", JSONArray(playable))
             }
             playerArray.put(obj)
         }

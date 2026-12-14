@@ -7,6 +7,7 @@ import com.hfq.uno.engine.UnoConfig
 import com.hfq.uno.engine.UnoEngine
 import com.hfq.uno.engine.UnoType
 import com.hfq.uno.ui.gameUiFromSnapshot
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -14,6 +15,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GameUiSnapshotTest {
+    private fun snapshotPlayable(obj: JSONObject, seat: Int): List<Int> {
+        val players = obj.getJSONArray("players")
+        for (i in 0 until players.length()) {
+            val p = players.getJSONObject(i)
+            if (p.optInt("seat") == seat) {
+                val arr = p.optJSONArray("playable") ?: return emptyList()
+                return (0 until arr.length()).map { arr.getInt(it) }
+            }
+        }
+        return emptyList()
+    }
+
     @Test
     fun guestUiOnlyContainsOwnHand() {
         val e = UnoEngine(UnoConfig(playerCount = 3), seed = 11L)
@@ -73,6 +86,41 @@ class GameUiSnapshotTest {
         val ui = gameUiFromSnapshot(obj, mySeat = target, multiplayer = true, guest = true)
         assertFalse(ui.playableIndices.contains(0))
         assertFalse(ui.playableIndices.contains(1))
+    }
+
+    @Test
+    fun challengeLocksAllHandCards() {
+        val e = UnoEngine(UnoConfig(playerCount = 3), seed = 12L)
+        e.startRound()
+        e.players[0].hand.clear()
+        e.players[0].hand += UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_FOUR)
+        e.players[0].hand += UnoCard(e.currentColor, UnoType.NUMBER, 1)
+        assertTrue(e.playCard(0, 0, UnoColor.BLUE).ok)
+        assertEquals(1, e.challenge?.targetSeat)
+        // 目标手里有和 +4 选色相同的牌（平时可出），挑战期间也必须全部不可选。
+        val target = e.players[1]
+        target.hand.clear()
+        target.hand += UnoCard(UnoColor.BLUE, UnoType.NUMBER, 5)
+        target.calledUno = false
+
+        val obj = e.snapshot(1)
+        assertTrue(snapshotPlayable(obj, 1).isEmpty())
+        val ui = gameUiFromSnapshot(obj, mySeat = 1, multiplayer = true, guest = true)
+        assertTrue(ui.playableIndices.isEmpty())
+        assertFalse(ui.isMyTurn)
+        assertTrue(ui.canRespondChallenge)
+
+        // 旧快照没带 playable 字段时，也不能在挑战期间回退算出可出牌。
+        val players = obj.getJSONArray("players")
+        for (i in 0 until players.length()) {
+            val p = players.getJSONObject(i)
+            if (p.optInt("seat") == 1) p.remove("playable")
+        }
+        val fallback = gameUiFromSnapshot(obj, mySeat = 1, multiplayer = true, guest = true)
+        assertTrue(fallback.playableIndices.isEmpty())
+
+        // 挑战没结束前，即使有能打的手牌，引擎也拒绝出牌。
+        assertFalse(e.playCard(1, 0).ok)
     }
 
     @Test

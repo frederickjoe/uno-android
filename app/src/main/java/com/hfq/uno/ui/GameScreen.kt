@@ -357,12 +357,18 @@ fun GameScreen(
 
     BackHandler { showLeaveConfirm = true }
 
-    val playable = remember(ui.myHand, ui.playableIndices, ui.afterDrawSeat, ui.mySeat, ui.afterDrawCardIndex) {
-        if (ui.afterDrawSeat == ui.mySeat) {
-            if (ui.afterDrawCardIndex in ui.myHand.indices) setOf(ui.afterDrawCardIndex) else emptySet()
-        } else {
-            ui.playableIndices
+    val playable = remember(ui.myHand, ui.playableIndices, ui.afterDrawSeat, ui.mySeat, ui.afterDrawCardIndex, ui.isMyTurn) {
+        when {
+            // +4 挑战 / 7 换牌 / 颜色轮盘 / 别人的回合：所有手牌都不可选。
+            !ui.isMyTurn -> emptySet()
+            ui.afterDrawSeat == ui.mySeat ->
+                if (ui.afterDrawCardIndex in ui.myHand.indices) setOf(ui.afterDrawCardIndex) else emptySet()
+            else -> ui.playableIndices
         }
+    }
+    // 失去操作权（比如弹出 +4 挑战）时清掉之前选中的牌。
+    LaunchedEffect(ui.isMyTurn) {
+        if (!ui.isMyTurn) selectedIndex = -1
     }
 
     // 页面背景跟随当前牌色；蓝色保持原来的深蓝。
@@ -1751,8 +1757,9 @@ private fun MyArea(
                                 width = cardWidth,
                                 height = cardHeight,
                                 selected = isSelected,
-                                dimmed = !isPlayable && ui.isMyTurn && !ui.animating &&
-                                    ui.rouletteSeat < 0,
+                                dimmed = (ui.challenge != null && !ui.animating) ||
+                                    (!isPlayable && ui.isMyTurn && !ui.animating &&
+                                        ui.rouletteSeat < 0),
                                 onClick = { onSelect(index) },
                                 modifier = Modifier
                                     .offset(

@@ -18,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 import kotlin.random.Random
 
@@ -26,6 +27,18 @@ class NoMercyTest {
     private fun engine(count: Int = 4, seed: Long = 13L): UnoEngine =
         UnoEngine(UnoConfig(playerCount = count, mode = GameMode.NO_MERCY), seed)
             .also { it.startRound() }
+
+    private fun snapshotPlayable(obj: JSONObject, seat: Int): List<Int> {
+        val players = obj.getJSONArray("players")
+        for (i in 0 until players.length()) {
+            val p = players.getJSONObject(i)
+            if (p.optInt("seat") == seat) {
+                val arr = p.optJSONArray("playable") ?: return emptyList()
+                return (0 until arr.length()).map { arr.getInt(it) }
+            }
+        }
+        return emptyList()
+    }
 
     private fun UnoEngine.give(seat: Int, vararg cards: UnoCard) {
         players[seat].hand.clear()
@@ -506,5 +519,36 @@ class NoMercyTest {
         assertEquals(RoundPhase.ROUND_OVER, e.phase)
         assertEquals(winner, e.winnerSeat)
         assertNotNull(e.events.filterIsInstance<UnoEvent.PlayerOut>().lastOrNull())
+    }
+
+    @Test
+    fun pendingSwapAndRouletteLockHandCardsInSnapshot() {
+        val e = engine(3)
+        val seat = e.currentSeat
+        val target = e.nextSeat(seat)
+        val color = e.currentColor
+        e.give(
+            seat,
+            UnoCard(color, UnoType.NUMBER, 7),
+            UnoCard(color, UnoType.NUMBER, 1),
+        )
+        e.give(target, UnoCard(color, UnoType.NUMBER, 9))
+        assertTrue(e.playCard(seat, 0).ok)
+        assertEquals(seat, e.pendingSwapSeat)
+        // 换牌选择期间，连出 7 的本人手牌也全部不可选。
+        assertTrue(snapshotPlayable(e.snapshot(seat), seat).isEmpty())
+        assertTrue(snapshotPlayable(e.snapshot(target), target).isEmpty())
+        assertTrue(e.chooseSwapTarget(seat, target).ok)
+
+        val rouletteSeat = e.currentSeat
+        val rouletteTarget = e.nextSeat(rouletteSeat)
+        e.give(
+            rouletteSeat,
+            UnoCard(UnoColor.WILD, UnoType.WILD_COLOR_ROULETTE),
+            UnoCard(e.currentColor, UnoType.NUMBER, 1),
+        )
+        assertTrue(e.playCard(rouletteSeat, 0).ok)
+        assertEquals(rouletteTarget, e.rouletteSeat)
+        assertTrue(snapshotPlayable(e.snapshot(rouletteTarget), rouletteTarget).isEmpty())
     }
 }

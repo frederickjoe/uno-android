@@ -162,15 +162,17 @@ fun gameUiFromSnapshot(
         }
     }
     val playable = LinkedHashSet<Int>()
+    val hasPlayableField = myRaw?.has("playable") == true
     myRaw?.optJSONArray("playable")?.let { arr ->
         for (i in 0 until arr.length()) playable += arr.optInt(i)
     }
+    val challengeObj = obj.optJSONObject("challenge")
     val top = (obj.optJSONObject("top") ?: JSONObject()).takeIf { it.has("t") }?.let(UnoCard::fromJson)
     val currentColor = UnoColor.fromName(obj.optString("currentColor"))
     val pendingDraw = obj.optInt("pendingDraw", 0)
     val pendingDrawValue = obj.optInt("pendingDrawValue", 0)
     val mercy = config.mode == com.hfq.uno.engine.GameMode.NO_MERCY
-    val indices = if (playable.isEmpty() && top != null) {
+    val indices = if (!hasPlayableField && challengeObj == null && playable.isEmpty() && top != null) {
         myHand.indices.filterTo(LinkedHashSet()) { i ->
             if (pendingDraw > 0) {
                 if (mercy) {
@@ -190,7 +192,6 @@ fun gameUiFromSnapshot(
     } else {
         playable
     }
-    val challengeObj = obj.optJSONObject("challenge")
     val challenge = challengeObj?.let {
         val source = it.optInt("source")
         val target = it.optInt("target")
