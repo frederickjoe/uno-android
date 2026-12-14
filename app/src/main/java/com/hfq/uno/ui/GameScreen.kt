@@ -1757,6 +1757,8 @@ private fun MyArea(
                                 width = cardWidth,
                                 height = cardHeight,
                                 selected = isSelected,
+                                // +4 挑战时整手牌压暗表示锁定；颜色轮盘选色时手牌同样不可选
+                                // （isMyTurn 为 false，playable 为空），但不压暗，方便看清颜色再选。
                                 dimmed = (ui.challenge != null && !ui.animating) ||
                                     (!isPlayable && ui.isMyTurn && !ui.animating &&
                                         ui.rouletteSeat < 0),
