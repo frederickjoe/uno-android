@@ -564,6 +564,7 @@ fun GameScreen(
                     onPass()
                 },
                 onRouletteColor = onRouletteColor,
+                onRespondChallenge = onRespondChallenge,
             )
         }
 
@@ -619,44 +620,12 @@ fun GameScreen(
             }
         }
 
-        ui.challenge?.let { challenge ->
-            if (challenge.targetSeat == ui.mySeat) {
-                // 收到 +4：不用弹窗，把接受/挑战按钮固定在屏幕最底下。
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ChallengeSheet(ui, challenge, onRespondChallenge)
-                }
-            } else {
-                Box(
-                    Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 32.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(UnoColors.Panel.copy(alpha = 0.96f))
-                        .border(1.dp, UnoColors.Gold.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.game_challenge_waiting, challenge.targetName),
-                        color = UnoColors.TextPrimary,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-
         if (ui.roundOver) {
             RoundOverOverlay(ui = ui, onNextRound = onNextRound, onLeave = { showLeaveConfirm = true })
         }
 
-        // No Mercy：7 换牌 / 颜色轮盘。轮到自己时固定在底部出面板，其他人看到中央等待提示。
+        // No Mercy：7 换牌 / 颜色轮盘。轮到自己时固定在底部出面板；
+        // 等别人选时只在中央黄色状态文字里说明，不再弹方框面板。
         if (ui.pendingSwapSeat == ui.mySeat) {
             Box(
                 Modifier
@@ -668,14 +637,6 @@ fun GameScreen(
             ) {
                 SwapSheet(ui = ui, onPick = onSwapTarget)
             }
-        } else if (ui.pendingSwapSeat >= 0) {
-            val chooser = ui.players.firstOrNull { it.seat == ui.pendingSwapSeat }?.name.orEmpty()
-            CenterHint(stringResource(R.string.game_swap_waiting, chooser))
-        }
-
-        if (ui.rouletteSeat >= 0 && ui.rouletteSeat != ui.mySeat) {
-            val chooser = ui.players.firstOrNull { it.seat == ui.rouletteSeat }?.name.orEmpty()
-            CenterHint(stringResource(R.string.game_roulette_waiting, chooser))
         }
 
         ui.toast?.let { text ->
@@ -1619,7 +1580,15 @@ private fun CenterTable(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = when {
-                    ui.challenge != null -> stringResource(R.string.game_waiting_challenge)
+                    ui.challenge?.targetSeat == ui.mySeat -> stringResource(
+                        R.string.game_challenge_body,
+                        ui.challenge.sourceName,
+                        ui.challenge.targetName,
+                    )
+                    ui.challenge != null -> stringResource(
+                        R.string.game_challenge_waiting,
+                        ui.challenge.targetName,
+                    )
                     ui.roundOver -> ""
                     ui.pendingDraw > 0 && ui.isMyTurn -> if (ui.noMercy) {
                         stringResource(
@@ -1637,6 +1606,14 @@ private fun CenterTable(
                     )
                     ui.rouletteSeat == ui.mySeat ->
                         stringResource(R.string.game_roulette_pick)
+                    ui.rouletteSeat >= 0 -> stringResource(
+                        R.string.game_roulette_waiting,
+                        ui.players.firstOrNull { it.seat == ui.rouletteSeat }?.name.orEmpty(),
+                    )
+                    ui.pendingSwapSeat >= 0 && ui.pendingSwapSeat != ui.mySeat -> stringResource(
+                        R.string.game_swap_waiting,
+                        ui.players.firstOrNull { it.seat == ui.pendingSwapSeat }?.name.orEmpty(),
+                    )
                     ui.hasChoicePending -> stringResource(R.string.game_your_turn)
                     ui.mustPlayDrawn -> stringResource(R.string.error_must_play_drawn)
                     ui.isMyTurn && ui.afterDrawSeat == ui.mySeat -> stringResource(R.string.game_drawn_playable)
@@ -1646,7 +1623,13 @@ private fun CenterTable(
                         ui.players.firstOrNull { it.seat == ui.currentSeat }?.name.orEmpty(),
                     )
                 },
-                color = if (ui.isMyTurn) UnoColors.Gold else UnoColors.TextSecondary,
+                color = if (ui.isMyTurn || ui.rouletteSeat >= 0 || ui.pendingSwapSeat >= 0 ||
+                    ui.challenge?.targetSeat == ui.mySeat
+                ) {
+                    UnoColors.Gold
+                } else {
+                    UnoColors.TextSecondary
+                },
                 fontSize = 12.sp,
                 fontWeight = if (ui.isMyTurn) FontWeight.Bold else FontWeight.Normal,
                 // 摸牌飞牌从文字下方经过；加一点阴影，文字始终清楚。
@@ -1699,6 +1682,7 @@ private fun MyArea(
     onDraw: () -> Unit,
     onPass: () -> Unit,
     onRouletteColor: (UnoColor) -> Unit,
+    onRespondChallenge: (Boolean) -> Unit,
 ) {
     Column(
         Modifier
@@ -1792,7 +1776,29 @@ private fun MyArea(
                 .height(44.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (ui.rouletteSeat == ui.mySeat && !ui.roundOver) {
+            val myChallenge = ui.challenge?.takeIf { it.targetSeat == ui.mySeat }
+            if (myChallenge != null && !ui.roundOver) {
+                // 收到 +4：接受/挑战按钮放在手牌下方的固定动作区，
+                // 和轮盘选色一样不挡手牌、不挡牌桌。
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ActionButton(
+                        text = stringResource(R.string.game_accept, myChallenge.penalty),
+                        enabled = !ui.animating,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onRespondChallenge(false) },
+                    )
+                    ActionButton(
+                        text = stringResource(R.string.game_challenge),
+                        enabled = !ui.animating,
+                        modifier = Modifier.weight(1f),
+                        primary = true,
+                        onClick = { onRespondChallenge(true) },
+                    )
+                }
+            } else if (ui.rouletteSeat == ui.mySeat && !ui.roundOver) {
                 // 颜色轮盘：选色按钮放在动作区，正好在手牌下面，
                 // 手牌完全可见，又不会像底部大面板那样把牌桌挡住。
                 Row(
@@ -1904,26 +1910,6 @@ private fun ActionButton(
 }
 
 @Composable
-private fun BoxScope.CenterHint(text: String) {
-    Box(
-        Modifier
-            .align(Alignment.Center)
-            .padding(horizontal = 32.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(UnoColors.Panel.copy(alpha = 0.96f))
-            .border(1.dp, UnoColors.Gold.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-    ) {
-        Text(
-            text = text,
-            color = UnoColors.TextPrimary,
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
 private fun SwapSheet(ui: GameUi, onPick: (Int) -> Unit) {
     val candidates = ui.players.filter { !it.out && it.seat != ui.mySeat }
     Column(
@@ -2023,86 +2009,6 @@ private fun RouletteColorChip(
                 color = UnoColors.TextPrimary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChallengeSheet(
-    ui: GameUi,
-    challenge: ChallengeUi,
-    onRespond: (Boolean) -> Unit,
-) {
-    // 非 modal 的底部面板：不遮暗牌桌，接受/挑战按钮固定在屏幕最底下。
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .widthIn(max = 480.dp)
-            .shadow(18.dp, RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
-            .background(UnoColors.Panel)
-            .border(2.dp, UnoColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ColorDot(challenge.chosenColor, 18.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.game_challenge_title),
-                color = UnoColors.Gold,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Black,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = stringResource(R.string.game_challenge_penalty, challenge.penalty),
-                color = UnoColors.Danger,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = stringResource(
-                R.string.game_challenge_body,
-                challenge.sourceName,
-                challenge.targetName,
-            ),
-            color = UnoColors.TextPrimary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = stringResource(
-                R.string.game_challenge_hint,
-                challenge.sourceName,
-                colorName(challenge.previousColor),
-                challenge.penalty,
-                challenge.penalty + 2,
-            ),
-            color = UnoColors.TextSecondary,
-            fontSize = 10.sp,
-            lineHeight = 14.sp,
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            ActionButton(
-                text = stringResource(R.string.game_accept, challenge.penalty),
-                enabled = !ui.animating,
-                modifier = Modifier.weight(1f),
-                onClick = { onRespond(false) },
-            )
-            ActionButton(
-                text = stringResource(R.string.game_challenge),
-                enabled = !ui.animating,
-                modifier = Modifier.weight(1f),
-                primary = true,
-                onClick = { onRespond(true) },
             )
         }
     }

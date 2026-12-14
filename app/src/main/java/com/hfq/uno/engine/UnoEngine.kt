@@ -961,6 +961,8 @@ class UnoEngine(
     }
 
     fun debugForceDrawFourChallenge(targetSeat: Int = 0, sourceHadMatchingColor: Boolean = true): Boolean {
+        // No Mercy 的 +4 只是罚抽牌，没有挑战环节。
+        if (noMercy) return false
         if (players.size < 2) return false
         if (phase != RoundPhase.PLAYING) return false
         val source = players.firstOrNull { it.seat != targetSeat } ?: return false

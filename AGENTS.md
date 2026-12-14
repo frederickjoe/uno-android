@@ -34,7 +34,7 @@ $GRADLE -p . assembleRelease --console=plain
 2. **脱敏快照**：`UnoEngine.snapshot(viewerSeat)` 只给收件人自己的手牌；其他人的手牌只有张数；牌堆内容不下发；`sourceHadMatchingColor` 永不下发。
 3. **UNO 抢喊**：`hand.size == 1 && !calledUno` 时进入可抢喊状态。自己的 UNO 按钮在屏幕中央；别人的整个头像框变红、盖半透明 UNO 水印，整块可点抢喊（没有额外小按钮和感叹号）。**联机时房主用 `catchableSeats` 控制变红时机：本人 UNO 按钮先出现，100ms 后才把该座位写进快照的 `catchable`，别人才能点；保护期内抢喊请求会被忽略。** 抢喊成功目标抽 2；**被抢或本人喊出 UNO 后要立即刷新并广播一次，红色状态立刻消失，不能等罚抽/出牌飞行动画结束。**按钮和红色抢喊状态都不受飞牌动画影响，不会跟着动画闪烁；动画期间点自己的 UNO 或抢喊都立即生效（只改状态、不打断动画），抢喊产生的罚抽飞牌追加到当前动画队列后面继续播。
 4. **最后一张必须喊 UNO**：`playCard` 在 `hand.size == 1 && !calledUno` 时返回 `MUST_CALL_UNO`。
-5. **+4 挑战**：出 +4 后 `challenge != null`，牌局暂停；`challenge.penalty` 是累计罚抽（普通 +4 为 4，叠在 +2 链上为链总值 + 4）。接受则目标抽 `penalty`、挑战成功让出牌者抽 `penalty`、挑战失败目标抽 `penalty + 2`。超时按接受处理。**收到 +4 的目标不再看到 modal：屏幕底部出现非 modal 面板，接受/挑战按钮固定在最底下；其他玩家看到牌桌中央的等待提示。**
+5. **+4 挑战**：出 +4 后 `challenge != null`，牌局暂停；`challenge.penalty` 是累计罚抽（普通 +4 为 4，叠在 +2 链上为链总值 + 4）。接受则目标抽 `penalty`、挑战成功让出牌者抽 `penalty`、挑战失败目标抽 `penalty + 2`。超时按接受处理。**收到 +4 的目标不再看到 modal：接受/挑战按钮放进手牌下方 44dp 的固定动作区（和颜色轮盘选色同一位置），手牌和牌桌都不被遮挡；中央黄色状态文字说明「X 对你打出了 +4」，其他玩家看到「等待 X 决定是否挑战 +4…」的黄色状态文字（不再弹方框）。**
 6. **两人局反转 = 禁止**：`direction` 反转后当前玩家继续出牌。
 7. **座位重映射**：等待室客人退出会留连接座位空号；开局时 `MultiplayerController` 把游戏座位压紧成 0..n，`connectionSeat` 只用于 TCP 发送。
 8. **圆桌布局**：牌桌是 `TableShape` 画出的真正椭圆，外圈木质包边 + 绿色台呢；`GameScreen.SeatRing` 把最多 12 个玩家按同一椭圆角度排开，座位环向内缩 13dp（正好到木边与台呢交界），四周离桌边距离一致；自己固定在正下方；所有人数统一使用同一套小尺寸座位卡（54x56dp，即原 10 人桌的大小），不随人数放大缩小，这样 2 人局和 12 人局的头像框尺寸一致。获胜数不再写进头像框内部（会把框撑高），而是用右上角圆润的金色五角星 badge `WinsBadge` 展示（白色数字居中），不参与框的高度计算。**“已淘汰”/“离线”标记直接盖在头像上，不再在头像框下面多占一行，所有头像框高度始终一致。“已淘汰”是仿德州扑克的红色中空印章 `EliminatedStamp`：1.5dp 描边 + 做旧缺口 + 微微倾斜，出现时从 1.9 倍压到 0.9 再回弹到 1.0（盖章动效），头像同时压暗到 0.5。**
@@ -45,7 +45,7 @@ $GRADLE -p . assembleRelease --console=plain
 13. **叠牌规则**：`+2` 不再立即结算，而是 `pendingDraw += 2` 并把回合交给下家；下家可以出任意颜色的 `+2`（继续累加）或 `+4`（结束链条并进入挑战），否则 `drawCard` 摸走 `pendingDraw` 张并被跳过。`playableIndices` 在 `pendingDraw > 0` 时只返回 +2/+4，非罚抽牌不可出。机器人由 `UnoBot.decide` 里的罚抽分支处理。
 14. **联机回合倒计时**：仅联机模式生效；创建房间时可设 5～60 秒（步长 5，默认 10）。房主用 `SystemClock.elapsedRealtime()` 权威计时，把 `turnRemainingMs` 和 `config.turnSeconds` 写进快照；客人按快照里的剩余毫秒本地逐帧播放，不额外轮询。当前座位的头像框金色描边就是进度弧，随时间逆时针缩短，底下保留淡金底轨。同一座位连续操作不重置计时；出牌动画期间等下一个玩家真正能操作时再开始。超时由房主自动打出第一张能出的牌（万能牌按手牌里最多的颜色选色，最后一张会先自动喊 UNO）；一张都出不了就摸一张：经典模式摸到能出的牌也直接打出或过牌结束回合，No Mercy 摸到能出的牌后必须立刻替玩家打出（passAfterDraw 在 No Mercy 必失败，不接住会让该座位停在必打状态、计时器不再重挂，整桌卡死）。No Mercy 的 7 换牌 / 颜色轮盘超时也会自动选（换牌选手牌最少的未淘汰对手，轮盘随机色）。+4 挑战期间暂停倒计时，交给挑战的 18 秒超时处理。
 
-15. **毫不留情（Show'em No Mercy）**：`GameMode.NO_MERCY` 使用 168 张牌（80 数字 + 48 彩色功能 + 16 彩色 +4/跳过所有人 + 24 万能）。罚抽链只能接面值不小于 `pendingDrawValue` 的抽牌牌（+2/+4/+6/+10/万能反转 +4），且彩色 +4 仍按颜色牌匹配——接 +2 时必须同色，不能当万能牌跨色使用；同牌型（+2 接 +2、+4 接 +4）可以跨色，万能抽牌牌不受颜色限制；抽不到能出的牌要一直摸到能出并立刻打出；25 张淘汰，剩最后一人获胜；被淘汰玩家的手牌先扣进 `setAsidePile`，牌堆摸空时和弃牌一起洗回牌堆。牌堆摸空时保留弃牌堆顶牌，其余弃牌（和扣下的淘汰手牌）洗回牌堆。7 换牌是强制的（官方规则 MUST，不能选择不换；出牌者必须选一名未淘汰的对手交换整手牌，选自己非法），只有 7 是最后一张时直接获胜、不再换牌；0 传牌、弃同色、跳过所有人、颜色轮盘由引擎产生对应 `UnoEvent`，7/轮盘的选择通过 `swap`/`roulette` 协议上行。颜色轮盘选完颜色后，`GameViewModel.applyRouletteColor` 会在抽牌动画开始前把 `ui.currentColor` 切过去，辉光和背景立即变化，不再等翻出的牌飞完才刷新。机器人由 `UnoBot.isBadMercyPlay` 在换牌会亏时避开 7（改摸牌），真打出 7 时选手牌最少的对手。两人局万能反转 +4 的罚抽回到自己，仍可继续叠回去。**7 换牌 / 颜色轮盘的选择和喊 UNO / 抢喊一样动画期间也立即结算（房主本地、远端上行都放行）：`settleDuringAnimation` 先 `refresh()` 同步状态并广播，再把牌堆数、各家张数、自己手牌恢复成动画开始前的显示值，新飞牌追加到 `extraFlights` 队列后面；否则轮盘抽到的牌会瞬间全进手牌、牌堆数先跳到最终值再倒着走、结束时又跳回去。没有动画在播时不要提前 `refresh()`，直接走 `afterMutation` 从上一次显示状态开始播。选完立刻收起轮盘/换牌面板，抽到的牌要一张张飞进手牌，不能被底部面板挡住；客人的上行动画期间也放行，合法性由房主校验。**颜色轮盘选色时不弹底部大面板：四个颜色按钮直接放进手牌下方 44dp 的固定动作区（和播放/摸牌同一行），手牌完整可见且不压暗、牌桌不被遮挡，中央黄色提示显示「颜色轮盘：选一个颜色」；其他人仍然看到中央等待提示。**No Mercy 牌面用 `LocalNoMercy` 切换：彩面压暗、四角暗角、外框和斜椭圆改黑，只有万能牌中间的白色斜椭圆保持白色；7/0 的小数字下面还有官方特殊角标（7 是左右分开的双向箭头，0 是两段圆弧 + 箭头的传牌图标，右下角旋转 180° 重复一次）；牌背是黑框暗红底、黄色 UNO 下方加白字黑边 NO MERCY。**
+15. **毫不留情（Show'em No Mercy）**：`GameMode.NO_MERCY` 使用 168 张牌（80 数字 + 48 彩色功能 + 16 彩色 +4/跳过所有人 + 24 万能）。罚抽链只能接面值不小于 `pendingDrawValue` 的抽牌牌（+2/+4/+6/+10/万能反转 +4），且彩色 +4 仍按颜色牌匹配——接 +2 时必须同色，不能当万能牌跨色使用；同牌型（+2 接 +2、+4 接 +4）可以跨色，万能抽牌牌不受颜色限制；抽不到能出的牌要一直摸到能出并立刻打出；25 张淘汰，剩最后一人获胜；被淘汰玩家的手牌先扣进 `setAsidePile`，牌堆摸空时和弃牌一起洗回牌堆。牌堆摸空时保留弃牌堆顶牌，其余弃牌（和扣下的淘汰手牌）洗回牌堆。7 换牌是强制的（官方规则 MUST，不能选择不换；出牌者必须选一名未淘汰的对手交换整手牌，选自己非法），只有 7 是最后一张时直接获胜、不再换牌；0 传牌、弃同色、跳过所有人、颜色轮盘由引擎产生对应 `UnoEvent`，7/轮盘的选择通过 `swap`/`roulette` 协议上行。颜色轮盘选完颜色后，`GameViewModel.applyRouletteColor` 会在抽牌动画开始前把 `ui.currentColor` 切过去，辉光和背景立即变化，不再等翻出的牌飞完才刷新。机器人由 `UnoBot.isBadMercyPlay` 在换牌会亏时避开 7（改摸牌），真打出 7 时选手牌最少的对手。两人局万能反转 +4 的罚抽回到自己，仍可继续叠回去。**7 换牌 / 颜色轮盘的选择和喊 UNO / 抢喊一样动画期间也立即结算（房主本地、远端上行都放行）：`settleDuringAnimation` 先 `refresh()` 同步状态并广播，再把牌堆数、各家张数、自己手牌恢复成动画开始前的显示值，新飞牌追加到 `extraFlights` 队列后面；否则轮盘抽到的牌会瞬间全进手牌、牌堆数先跳到最终值再倒着走、结束时又跳回去。没有动画在播时不要提前 `refresh()`，直接走 `afterMutation` 从上一次显示状态开始播。选完立刻收起轮盘/换牌面板，抽到的牌要一张张飞进手牌，不能被底部面板挡住；客人的上行动画期间也放行，合法性由房主校验。**颜色轮盘选色时不弹底部大面板：四个颜色按钮直接放进手牌下方 44dp 的固定动作区（和播放/摸牌同一行），手牌完整可见且不压暗、牌桌不被遮挡，中央黄色提示显示「颜色轮盘：选一个颜色」；等别人选时也用同一条黄色状态文字显示「等待 X 选择颜色 / 选择换牌对象」，不再弹方框面板。**No Mercy 牌面用 `LocalNoMercy` 切换：彩面压暗、四角暗角、外框和斜椭圆改黑，只有万能牌中间的白色斜椭圆保持白色；7/0 的小数字下面还有官方特殊角标（7 是左右分开的双向箭头，0 是两段圆弧 + 箭头的传牌图标，右下角旋转 180° 重复一次）；牌背是黑框暗红底、黄色 UNO 下方加白字黑边 NO MERCY。**
 
 ## 4. 代码地图
 
@@ -82,7 +82,7 @@ $GRADLE -p . assembleRelease --console=plain
 ```bash
 adb shell am broadcast -a com.hfq.uno.DEBUG_ONE_BOT    # 让 1 号座位剩一张且不喊 UNO
 adb shell am broadcast -a com.hfq.uno.DEBUG_ONE_SELF   # 让自己剩一张，屏幕中央出现 UNO
-adb shell am broadcast -a com.hfq.uno.DEBUG_CHALLENGE  # 强制弹出 +4 挑战
+adb shell am broadcast -a com.hfq.uno.DEBUG_CHALLENGE  # 仅在经典模式强制进入 +4 挑战（按钮在手牌下方动作区；No Mercy 无挑战）
 adb shell am broadcast -a com.hfq.uno.DEBUG_ROUND_OVER # 强制本局结束
 adb shell am broadcast -a com.hfq.uno.DEBUG_WILD        # 把手牌换成 WILD 和 +4，检查万能牌样式
 adb shell am broadcast -a com.hfq.uno.DEBUG_PENALTY [--ei total N]  # 强制自己接到罚抽链（默认 2），检查叠牌 UI 和逐张摸牌
@@ -91,8 +91,8 @@ adb shell am broadcast -a com.hfq.uno.DEBUG_REMOTE_CATCH [--ei catcher 1] [--ei 
 adb shell am broadcast -a com.hfq.uno.DEBUG_BIG_HAND [--ei seat 0] [--ei count 18]  # 把手牌补到指定张数，检查堆叠与横向滑动
 adb shell am broadcast -a com.hfq.uno.DEBUG_NO_MERCY   # 直接开一局 4 人 No Mercy
 adb shell am broadcast -a com.hfq.uno.DEBUG_MERCY_HAND  # 发一套 No Mercy 新牌检查牌面
-adb shell am broadcast -a com.hfq.uno.DEBUG_SWAP        # 强制 7 换牌选择面板
-adb shell am broadcast -a com.hfq.uno.DEBUG_ROULETTE    # 强制颜色轮盘选择面板
+adb shell am broadcast -a com.hfq.uno.DEBUG_SWAP [--ei seat N]   # 强制 7 换牌选择面板（默认自己，seat 可指定别人检查等待文字）
+adb shell am broadcast -a com.hfq.uno.DEBUG_ROULETTE [--ei seat N]  # 强制颜色轮盘选择（默认自己）
 adb shell am broadcast -a com.hfq.uno.DEBUG_PASS        # 直接播一次 0 传牌，检查所有人迷你手牌同时飞
 adb shell am broadcast -a com.hfq.uno.DEBUG_OUT [--ei seat N]  # 直接淘汰某个座位，检查头像上的淘汰标记
 adb shell am broadcast -a com.hfq.uno.DEBUG_DECK [--ei count N]  # 把牌堆削减到 N 张，检查摸空回洗和牌堆数字

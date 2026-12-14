@@ -408,9 +408,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
     }
 
-    fun debugSwapChoice() {
-        if (engine?.debugForceSwap(0) == true) {
+    fun debugSwapChoice(seat: Int = 0) {
+        if (engine?.debugForceSwap(seat) == true) {
             refresh()
+            // 机器人座位会自动按正常思考延迟选目标，不会卡在等待状态。
+            drive()
         }
     }
 
@@ -436,9 +438,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         afterMutation(before)
     }
 
-    fun debugRouletteChoice() {
-        if (engine?.debugForceRoulette(0) == true) {
+    fun debugRouletteChoice(seat: Int = 0) {
+        if (engine?.debugForceRoulette(seat) == true) {
             refresh()
+            // 机器人座位会自动按正常思考延迟选色，不会卡在等待状态。
+            drive()
         }
     }
 

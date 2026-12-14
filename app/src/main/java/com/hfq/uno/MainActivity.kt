@@ -75,8 +75,12 @@ class MainActivity : ComponentActivity() {
                 )
                 "com.hfq.uno.DEBUG_NO_MERCY" -> vm.debugNoMercyGame()
                 "com.hfq.uno.DEBUG_MERCY_HAND" -> vm.debugMercyHand()
-                "com.hfq.uno.DEBUG_SWAP" -> vm.debugSwapChoice()
-                "com.hfq.uno.DEBUG_ROULETTE" -> vm.debugRouletteChoice()
+                "com.hfq.uno.DEBUG_SWAP" -> vm.debugSwapChoice(
+                    seat = intent.getIntExtra("seat", 0),
+                )
+                "com.hfq.uno.DEBUG_ROULETTE" -> vm.debugRouletteChoice(
+                    seat = intent.getIntExtra("seat", 0),
+                )
                 "com.hfq.uno.DEBUG_PASS" -> vm.debugPassHands()
                 "com.hfq.uno.DEBUG_OUT" -> vm.debugEliminate(
                     seat = intent.getIntExtra("seat", 1),
