@@ -307,9 +307,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         afterMutation(before)
     }
 
-    /** No Mercy：出 7 后选择换牌对象。 */
+    /** No Mercy：出 7 后选择换牌对象。选择本身只换状态不打断飞牌，动画期间也立即生效。 */
     fun chooseSwapTarget(targetSeat: Int) {
-        if (animationBusy) return
         val e = engine ?: return
         val before = e.events.size
         val result = e.chooseSwapTarget(0, targetSeat)
@@ -317,12 +316,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             showError(result.error)
             return
         }
-        afterMutation(before)
+        refresh()
+        if (animationBusy) {
+            extraFlights.addAll(flightsSince(before))
+        } else {
+            afterMutation(before)
+        }
     }
 
-    /** No Mercy：颜色轮盘选择要翻出的颜色。 */
+    /** No Mercy：颜色轮盘选择要翻出的颜色。同换牌，动画期间也立即结算。 */
     fun chooseRouletteColor(color: UnoColor) {
-        if (animationBusy) return
         val e = engine ?: return
         val before = e.events.size
         val result = e.chooseRouletteColor(0, color)
@@ -330,7 +333,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             showError(result.error)
             return
         }
-        afterMutation(before)
+        refresh()
+        if (animationBusy) {
+            extraFlights.addAll(flightsSince(before))
+        } else {
+            afterMutation(before)
+        }
     }
 
     fun nextRound() {
@@ -534,19 +542,32 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     }
 
     override fun applyRemoteSwap(seat: Int, targetSeat: Int) {
-        if (animationBusy) return
         val e = engine ?: return
         if (!mpMode || e.pendingSwapSeat != seat) return
         val before = e.events.size
-        if (e.chooseSwapTarget(seat, targetSeat).ok) afterMutation(before)
+        if (e.chooseSwapTarget(seat, targetSeat).ok) {
+            // 选择立即结算，换牌飞牌接在当前动画队列后面，不打断正在播的牌。
+            refresh()
+            if (animationBusy) {
+                extraFlights.addAll(flightsSince(before))
+            } else {
+                afterMutation(before)
+            }
+        }
     }
 
     override fun applyRemoteRoulette(seat: Int, color: UnoColor) {
-        if (animationBusy) return
         val e = engine ?: return
         if (!mpMode || e.rouletteSeat != seat) return
         val before = e.events.size
-        if (e.chooseRouletteColor(seat, color).ok) afterMutation(before)
+        if (e.chooseRouletteColor(seat, color).ok) {
+            refresh()
+            if (animationBusy) {
+                extraFlights.addAll(flightsSince(before))
+            } else {
+                afterMutation(before)
+            }
+        }
     }
 
     override fun remoteNextRound() {
@@ -839,8 +860,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             e.playCard(seat, index, color)
             return
         }
-        // 没有能出的牌：摸一张；如果摸到的牌刚好能出，也直接结束回合。
+        // 没有能出的牌：摸一张（No Mercy 会一直摸到能出为止，摸完必须立刻打出，
+        // 否则该座位停在必打状态、回合不推进，计时器也不会再挂，整桌会被卡住）。
         if (e.drawCard(seat).ok && e.afterDrawSeat == seat) {
+            if (e.noMercy) {
+                val index = e.afterDrawCardIndex
+                val card = p.hand.getOrNull(index)
+                if (card != null) {
+                    e.playCard(seat, index, if (card.isWild) autoWildColor(p) else null)
+                    return
+                }
+            }
             e.passAfterDraw(seat)
         }
     }

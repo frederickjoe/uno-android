@@ -345,17 +345,15 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         mp.guestChallenge(accept = !challengeIt)
     }
 
-    /** No Mercy：出 7 后选择换牌对象。 */
+    /** No Mercy：出 7 后选择换牌对象。上行动画期间也放行，合法性由房主校验。 */
     fun chooseSwapTarget(targetSeat: Int) {
-        if (animating) return
         baseUi = baseUi.copy(pendingSwapSeat = -1)
         render()
         mp.guestSwapTarget(targetSeat)
     }
 
-    /** No Mercy：颜色轮盘选择颜色。 */
+    /** No Mercy：颜色轮盘选择颜色。同换牌，动画期间也放行。 */
     fun chooseRouletteColor(color: UnoColor) {
-        if (animating) return
         baseUi = baseUi.copy(rouletteSeat = -1)
         render()
         mp.guestRoulette(color.name)
