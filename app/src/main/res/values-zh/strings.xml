@@ -129,6 +129,7 @@
     <string name="game_roulette_from">%1$s 对你打出了颜色轮盘！</string>
     <string name="game_roulette_hint">选一个颜色，你会一直摸到它出现；摸到的牌都会进你的手牌，之后的出牌颜色也由它决定。</string>
     <string name="game_roulette_waiting">等待 %1$s 选择颜色…</string>
+    <string name="game_roulette_pick">颜色轮盘：选一个颜色</string>
     <string name="game_swap_waiting">等待 %1$s 选择换牌对象…</string>
     <string name="game_eliminated">已淘汰</string>
     <string name="game_mercy_rule">手牌达到 25 张就会被淘汰。</string>

@@ -563,6 +563,7 @@ fun GameScreen(
                     selectedIndex = -1
                     onPass()
                 },
+                onRouletteColor = onRouletteColor,
             )
         }
 
@@ -672,18 +673,7 @@ fun GameScreen(
             CenterHint(stringResource(R.string.game_swap_waiting, chooser))
         }
 
-        if (ui.rouletteSeat == ui.mySeat) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                RouletteSheet(ui = ui, onPick = onRouletteColor)
-            }
-        } else if (ui.rouletteSeat >= 0) {
+        if (ui.rouletteSeat >= 0 && ui.rouletteSeat != ui.mySeat) {
             val chooser = ui.players.firstOrNull { it.seat == ui.rouletteSeat }?.name.orEmpty()
             CenterHint(stringResource(R.string.game_roulette_waiting, chooser))
         }
@@ -1645,6 +1635,8 @@ private fun CenterTable(
                         ui.players.firstOrNull { it.seat == ui.currentSeat }?.name.orEmpty(),
                         ui.pendingDraw,
                     )
+                    ui.rouletteSeat == ui.mySeat ->
+                        stringResource(R.string.game_roulette_pick)
                     ui.hasChoicePending -> stringResource(R.string.game_your_turn)
                     ui.mustPlayDrawn -> stringResource(R.string.error_must_play_drawn)
                     ui.isMyTurn && ui.afterDrawSeat == ui.mySeat -> stringResource(R.string.game_drawn_playable)
@@ -1706,6 +1698,7 @@ private fun MyArea(
     onPlaySelected: () -> Unit,
     onDraw: () -> Unit,
     onPass: () -> Unit,
+    onRouletteColor: (UnoColor) -> Unit,
 ) {
     Column(
         Modifier
@@ -1774,7 +1767,8 @@ private fun MyArea(
                                 width = cardWidth,
                                 height = cardHeight,
                                 selected = isSelected,
-                                dimmed = !isPlayable && ui.isMyTurn && !ui.animating,
+                                dimmed = !isPlayable && ui.isMyTurn && !ui.animating &&
+                                    ui.rouletteSeat < 0,
                                 onClick = { onSelect(index) },
                                 modifier = Modifier
                                     .offset(
@@ -1798,7 +1792,23 @@ private fun MyArea(
                 .height(44.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (ui.isMyTurn && !ui.roundOver && !ui.animating) {
+            if (ui.rouletteSeat == ui.mySeat && !ui.roundOver) {
+                // 颜色轮盘：选色按钮放在动作区，正好在手牌下面，
+                // 手牌完全可见，又不会像底部大面板那样把牌桌挡住。
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    UnoColor.playableColors.forEach { color ->
+                        RouletteColorChip(
+                            color = color,
+                            mercy = ui.noMercy,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onRouletteColor(color) },
+                        )
+                    }
+                }
+            } else if (ui.isMyTurn && !ui.roundOver && !ui.animating) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1968,85 +1978,6 @@ private fun SwapSheet(ui: GameUi, onPick: (Int) -> Unit) {
                         fontSize = 12.sp,
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RouletteSheet(ui: GameUi, onPick: (UnoColor) -> Unit) {
-    val sourceName = ui.players.firstOrNull { it.seat == ui.rouletteSourceSeat }?.name.orEmpty()
-    val mercy = ui.noMercy
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .widthIn(max = 480.dp)
-            .shadow(18.dp, RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
-            .background(UnoColors.Panel)
-            .border(2.dp, UnoColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // 四色小轮盘，和挑战面板的圆点图标同样大小。
-            val wheel = listOf(
-                UnoColor.RED,
-                UnoColor.YELLOW,
-                UnoColor.GREEN,
-                UnoColor.BLUE,
-                UnoColor.RED,
-            ).map { color ->
-                val base = unoColor(color)
-                if (mercy) darken(base, 0.82f) else base
-            }
-            Box(
-                Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(Brush.sweepGradient(wheel))
-                    .border(1.5.dp, Color(0xAAFFFFFF), CircleShape),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.game_roulette_name),
-                color = UnoColors.Gold,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Black,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = stringResource(R.string.game_roulette_badge),
-                color = UnoColors.Danger,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = stringResource(R.string.game_roulette_from, sourceName),
-            color = UnoColors.TextPrimary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = stringResource(R.string.game_roulette_hint),
-            color = UnoColors.TextSecondary,
-            fontSize = 10.sp,
-            lineHeight = 14.sp,
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            UnoColor.playableColors.forEach { color ->
-                RouletteColorChip(
-                    color = color,
-                    mercy = mercy,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onPick(color) },
-                )
             }
         }
     }

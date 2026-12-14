@@ -273,22 +273,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
         // 被抢后红框要立刻消失、抢喊特效也立刻开始，不等罚抽的飞牌动画。
         if (animationBusy) {
-            // 罚抽的牌还没起飞，先把牌数和牌堆恢复到动画中的显示值，
-            // 等这 2 张接在队列后面逐张飞完再加，避免数字瞬间跳两次。
-            val deckBefore = ui.drawPileCount
-            val countsBefore = ui.players.associate { it.seat to it.cardCount }
-            val handBefore = ui.myHand
-            refresh()
-            ui = ui.copy(
-                drawPileCount = deckBefore,
-                myHand = handBefore,
-                players = ui.players.map { p ->
-                    val shown = countsBefore[p.seat]
-                    if (shown != null && shown != p.cardCount) p.copy(cardCount = shown) else p
-                },
-            )
-            // 当前还有飞牌在播：把罚抽飞牌接到队列后面，避免取消当前动画。
-            extraFlights.addAll(flightsSince(before))
+            settleDuringAnimation(before)
         } else {
             refresh()
             afterMutation(before)
@@ -316,12 +301,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             showError(result.error)
             return
         }
-        refresh()
-        if (animationBusy) {
-            extraFlights.addAll(flightsSince(before))
-        } else {
-            afterMutation(before)
-        }
+        // 选完立刻收起选择面板，让下面的换牌飞行动画看得见。
+        if (ui.pendingSwapSeat >= 0) ui = ui.copy(pendingSwapSeat = -1)
+        if (animationBusy) settleDuringAnimation(before) else afterMutation(before)
     }
 
     /** No Mercy：颜色轮盘选择要翻出的颜色。同换牌，动画期间也立即结算。 */
@@ -333,12 +315,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             showError(result.error)
             return
         }
-        refresh()
-        if (animationBusy) {
-            extraFlights.addAll(flightsSince(before))
-        } else {
-            afterMutation(before)
-        }
+        // 选完立刻收起轮盘面板：抽到的牌要一张张飞进手牌，不能被面板挡住。
+        if (ui.rouletteSeat >= 0) ui = ui.copy(rouletteSeat = -1)
+        if (animationBusy) settleDuringAnimation(before) else afterMutation(before)
     }
 
     fun nextRound() {
@@ -547,12 +526,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         val before = e.events.size
         if (e.chooseSwapTarget(seat, targetSeat).ok) {
             // 选择立即结算，换牌飞牌接在当前动画队列后面，不打断正在播的牌。
-            refresh()
-            if (animationBusy) {
-                extraFlights.addAll(flightsSince(before))
-            } else {
-                afterMutation(before)
-            }
+            if (animationBusy) settleDuringAnimation(before) else afterMutation(before)
         }
     }
 
@@ -561,12 +535,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         if (!mpMode || e.rouletteSeat != seat) return
         val before = e.events.size
         if (e.chooseRouletteColor(seat, color).ok) {
-            refresh()
-            if (animationBusy) {
-                extraFlights.addAll(flightsSince(before))
-            } else {
-                afterMutation(before)
-            }
+            if (animationBusy) settleDuringAnimation(before) else afterMutation(before)
         }
     }
 
@@ -717,6 +686,28 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     /** 抢喊/挑战计时如果在飞行动画中到点，先等动画播完再改状态。 */
     private suspend fun awaitIdle() {
         while (animationBusy) delay(40)
+    }
+
+    /**
+     * 动画期间立即结算：先 refresh 同步状态并广播，再把飞牌中正在显示的
+     * 牌堆数 / 各家张数 / 自己手牌恢复成动画开始前的值，新的飞牌接到队尾。
+     * 否则手牌会瞬间跳到最终张数、牌堆数先跳到最终值再倒着走、结束时又跳回去。
+     */
+    private fun settleDuringAnimation(eventsBefore: Int) {
+        val deckBefore = ui.drawPileCount
+        val countsBefore = ui.players.associate { it.seat to it.cardCount }
+        val handBefore = ui.myHand
+        refresh()
+        ui = ui.copy(
+            drawPileCount = deckBefore,
+            myHand = handBefore,
+            players = ui.players.map { p ->
+                val shown = countsBefore[p.seat]
+                if (shown != null && shown != p.cardCount) p.copy(cardCount = shown) else p
+            },
+        )
+        // 当前还有飞牌在播：接到队列后面，不打断正在播的牌。
+        extraFlights.addAll(flightsSince(eventsBefore))
     }
 
     /**
