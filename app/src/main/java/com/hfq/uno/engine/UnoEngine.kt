@@ -709,11 +709,15 @@ class UnoEngine(
         if (afterDrawSeat == seat) return ActionResult.fail(PlayError.ALREADY_DREW)
         if (pendingDraw > 0) {
             // 接不住罚抽：摸走整条链的罚抽并被跳过。
+            // No Mercy 每摸一张就检查是否到 25 张，到了立刻淘汰并停止继续摸。
             val penalty = pendingDraw
             pendingDraw = 0
             pendingDrawValue = 0
-            val eliminated = drawCards(seat, penalty, penalty = true)
-            events += UnoEvent.Drew(seat, penalty, penalty = true)
+            val outcome = drawCards(seat, penalty)
+            if (outcome.drawn > 0) {
+                events += UnoEvent.Drew(seat, outcome.drawn, penalty = true)
+            }
+            val eliminated = outcome.atLimit && checkMercy(seat)
             if (eliminated && phase == RoundPhase.ROUND_OVER) return ActionResult.OK
             advanceAfter(seat)
             return ActionResult.OK
@@ -811,20 +815,22 @@ class UnoEngine(
         val p = players.getOrNull(seat) ?: return ActionResult.fail(PlayError.INVALID_CARD)
         // 下家选的这个颜色也会成为后续出牌的颜色。
         currentColor = color
-        val revealed = ArrayList<UnoCard>()
+        var revealedCount = 0
         var guard = 0
         while (guard++ < 500) {
             val card = drawOneCard() ?: break
-            revealed += card
+            p.hand += card
+            revealedCount++
+            // 每翻出一张就检查是否到 25 张，到了立刻停止继续翻牌。
+            if (noMercy && p.hand.size >= 25) break
             // 万能牌不算翻到目标颜色。
             if (!card.isWild && card.color == color) break
         }
-        p.hand += revealed
         if (p.hand.size != 1) p.calledUno = false
         rouletteSeat = -1
         rouletteSourceSeat = -1
         events += UnoEvent.WildColor(seat, color)
-        events += UnoEvent.RouletteResult(seat, color, revealed.size)
+        events += UnoEvent.RouletteResult(seat, color, revealedCount)
         val eliminated = checkMercy(seat)
         if (eliminated && phase == RoundPhase.ROUND_OVER) return ActionResult.OK
         advanceAfter(seat)
@@ -856,7 +862,8 @@ class UnoEngine(
         if (catcherSeat == targetSeat) return declareUno(targetSeat)
         val target = players.getOrNull(targetSeat) ?: return ActionResult.fail(PlayError.INVALID_CARD)
         if (!target.needsUnoCall) return ActionResult.fail(PlayError.INVALID_CARD)
-        drawCards(target.seat, 2, penalty = true)
+        val outcome = drawCards(target.seat, 2)
+        if (outcome.atLimit) checkMercy(target.seat)
         target.calledUno = false
         events += UnoEvent.UnoCaught(catcherSeat, targetSeat, 2)
         return ActionResult.OK
@@ -877,8 +884,11 @@ class UnoEngine(
 
         if (!challengeIt) {
             // 接受 +4：目标抽走累计罚抽并跳过。
-            drawCards(target.seat, c.penalty, penalty = true)
-            events += UnoEvent.Drew(target.seat, c.penalty, penalty = true)
+            val outcome = drawCards(target.seat, c.penalty)
+            if (outcome.drawn > 0) {
+                events += UnoEvent.Drew(target.seat, outcome.drawn, penalty = true)
+            }
+            if (outcome.atLimit) checkMercy(target.seat)
             currentColor = c.chosenColor
             if (source.hand.isEmpty()) {
                 declareRoundWin(source.seat)
@@ -891,8 +901,11 @@ class UnoEngine(
 
         if (c.sourceHadMatchingColor) {
             // 挑战成功：出 +4 的人抽走整条链的罚抽，目标正常出牌，桌面颜色回到出牌前。
-            drawCards(source.seat, c.penalty, penalty = true)
-            events += UnoEvent.Drew(source.seat, c.penalty, penalty = true)
+            val outcome = drawCards(source.seat, c.penalty)
+            if (outcome.drawn > 0) {
+                events += UnoEvent.Drew(source.seat, outcome.drawn, penalty = true)
+            }
+            if (outcome.atLimit) checkMercy(source.seat)
             currentColor = c.previousColor
             events += UnoEvent.ChallengeResult(c.sourceSeat, c.targetSeat, success = true)
             currentSeat = target.seat
@@ -900,8 +913,11 @@ class UnoEngine(
         } else {
             // 挑战失败：目标抽走累计罚抽 + 2 并跳过。
             val failedPenalty = c.penalty + 2
-            drawCards(target.seat, failedPenalty, penalty = true)
-            events += UnoEvent.Drew(target.seat, failedPenalty, penalty = true)
+            val outcome = drawCards(target.seat, failedPenalty)
+            if (outcome.drawn > 0) {
+                events += UnoEvent.Drew(target.seat, outcome.drawn, penalty = true)
+            }
+            if (outcome.atLimit) checkMercy(target.seat)
             currentColor = c.chosenColor
             events += UnoEvent.ChallengeResult(c.sourceSeat, c.targetSeat, success = false)
             if (source.hand.isEmpty()) {
@@ -1119,12 +1135,26 @@ class UnoEngine(
         events += UnoEvent.RoundWon(seat)
     }
 
-    /** 返回 true 表示这个玩家被 Mercy 规则淘汰。 */
-    private fun drawCards(seat: Int, count: Int, penalty: Boolean): Boolean {
-        val p = players.getOrNull(seat) ?: return false
-        repeat(count) { drawOne(p) }
+    private data class DrawOutcome(val drawn: Int, val atLimit: Boolean)
+
+    /**
+     * 逐张摸牌；No Mercy 下每摸一张就检查是否到 25 张，到 25 张立即停止，
+     * 不再继续摸剩下的牌。drawn 是实际摸到的张数，调用方用它发 Drew 事件。
+     */
+    private fun drawCards(seat: Int, count: Int): DrawOutcome {
+        val p = players.getOrNull(seat) ?: return DrawOutcome(0, false)
+        var drawn = 0
+        var atLimit = false
+        for (i in 0 until count) {
+            drawOne(p) ?: break
+            drawn++
+            if (noMercy && p.hand.size >= 25) {
+                atLimit = true
+                break
+            }
+        }
         if (p.hand.size != 1) p.calledUno = false
-        return checkMercy(seat)
+        return DrawOutcome(drawn, atLimit)
     }
 
     /**

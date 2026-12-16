@@ -508,6 +508,68 @@ class NoMercyTest {
     }
 
     @Test
+    fun penaltyDrawStopsImmediatelyAt25Cards() {
+        val e = engine(4)
+        val loser = e.nextSeat(e.currentSeat)
+        assertTrue(e.debugFillHand(loser, 23))
+        assertTrue(e.debugForcePenalty(loser, 10))
+        val deckBefore = e.drawCount
+        val eventsBefore = e.events.size
+        assertTrue(e.drawCard(loser).ok)
+        assertTrue(e.players[loser].out)
+        assertTrue(e.players[loser].hand.isEmpty())
+        // 只摸到第 25 张就立刻淘汰，剩下的 8 张罚抽不再摸。
+        assertEquals(deckBefore - 2, e.drawCount)
+        assertEquals(25, e.players[loser].outHand.size)
+        assertEquals(25, e.setAsidePile.size)
+        val drawn = e.events.drop(eventsBefore).filterIsInstance<UnoEvent.Drew>().last()
+        assertEquals(2, drawn.count)
+        assertTrue(drawn.penalty)
+        assertEquals(
+            25,
+            e.snapshot(loser).getJSONArray("players").let { arr ->
+                (0 until arr.length()).map { arr.getJSONObject(it) }
+                    .first { it.optInt("seat") == loser }
+                    .getJSONArray("outHand").length()
+            },
+        )
+    }
+
+    @Test
+    fun rouletteStopsImmediatelyAt25Cards() {
+        val e = engine(4)
+        val seat = e.currentSeat
+        val target = e.nextSeat(seat)
+        val color = e.currentColor
+        e.give(
+            seat,
+            UnoCard(UnoColor.WILD, UnoType.WILD_COLOR_ROULETTE),
+            UnoCard(color, UnoType.NUMBER, 1),
+        )
+        assertTrue(e.playCard(seat, 0).ok)
+        assertEquals(target, e.rouletteSeat)
+        assertTrue(e.debugFillHand(target, 23))
+
+        val avoid = UnoColor.playableColors.first { it != UnoColor.RED }
+        e.drawPile.clear()
+        e.drawPile += UnoCard(avoid, UnoType.NUMBER, 1)
+        e.drawPile += UnoCard(avoid, UnoType.NUMBER, 2)
+        val eventsBefore = e.events.size
+        assertTrue(e.chooseRouletteColor(target, UnoColor.RED).ok)
+        assertTrue(e.players[target].out)
+        assertTrue(e.players[target].hand.isEmpty())
+        assertEquals(25, e.players[target].outHand.size)
+        assertEquals(25, e.setAsidePile.size)
+        assertTrue(e.drawPile.isEmpty())
+        val revealed = e.events.drop(eventsBefore)
+            .filterIsInstance<UnoEvent.RouletteResult>()
+            .last()
+        assertEquals(2, revealed.count)
+        val out = e.events.drop(eventsBefore).filterIsInstance<UnoEvent.PlayerOut>()
+        assertEquals(1, out.size)
+    }
+
+    @Test
     fun eliminatedSelfSnapshotKeepsOutHandForDrawAnimation() {
         val e = engine(4)
         val loser = e.nextSeat(e.currentSeat)
