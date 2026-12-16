@@ -406,6 +406,8 @@ fun GameScreen(
         ) {
             TopBar(
                 ui = ui,
+                logExpanded = logExpanded,
+                onToggleLog = { logExpanded = !logExpanded },
                 onLeave = { showLeaveConfirm = true },
                 onHelp = { showRules = true },
             )
@@ -535,16 +537,18 @@ fun GameScreen(
                     containerWidth = maxWidth,
                     containerHeight = maxHeight,
                 )
-                // 左上角日志：收起时只有一行标题，展开可滚动查看整局记录。
-                ActionLogPanel(
-                    lines = ui.log,
-                    expanded = logExpanded,
-                    onToggle = { logExpanded = !logExpanded },
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 4.dp, top = 4.dp)
-                        .zIndex(450f),
-                )
+                // 日志展开面板：紧贴顶部栏下方，右边缘与顶部按钮对齐。
+                if (logExpanded) {
+                    ActionLogPanel(
+                        lines = ui.log,
+                        expanded = true,
+                        onToggle = { logExpanded = false },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 10.dp)
+                            .zIndex(450f),
+                    )
+                }
             }
 
             MyArea(
@@ -705,7 +709,13 @@ fun GameScreen(
 }
 
 @Composable
-private fun TopBar(ui: GameUi, onLeave: () -> Unit, onHelp: () -> Unit) {
+private fun TopBar(
+    ui: GameUi,
+    logExpanded: Boolean,
+    onToggleLog: () -> Unit,
+    onLeave: () -> Unit,
+    onHelp: () -> Unit,
+) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -720,10 +730,14 @@ private fun TopBar(ui: GameUi, onLeave: () -> Unit, onHelp: () -> Unit) {
         ) {
             Text(text = "‹ " + stringResource(R.string.common_leave), color = UnoColors.Gold, fontSize = 13.sp)
         }
-        HelpButton(
-            onClick = onHelp,
-            modifier = Modifier.align(Alignment.CenterEnd),
-        )
+        Row(
+            Modifier.align(Alignment.CenterEnd),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LogToggleButton(expanded = logExpanded, onClick = onToggleLog)
+            HelpButton(onClick = onHelp)
+        }
         Column(
             Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -2098,23 +2112,24 @@ private fun ActionLogPanel(
     Column(
         modifier
             .then(if (expanded) Modifier.width(258.dp) else Modifier)
-            .clip(RoundedCornerShape(11.dp))
-            .background(Color(0xC0000000))
-            .border(1.dp, Color(0x44FFD166), RoundedCornerShape(11.dp)),
+            .shadow(12.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(UnoColors.Panel.copy(alpha = 0.97f))
+            .border(1.dp, UnoColors.Gold.copy(alpha = 0.42f), RoundedCornerShape(14.dp)),
     ) {
         Row(
             Modifier
                 .then(if (expanded) Modifier.fillMaxWidth() else Modifier)
                 .clickable(onClick = onToggle)
-                .padding(horizontal = 9.dp, vertical = 5.dp),
+                .padding(horizontal = 11.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = "📜", fontSize = 10.sp)
-            Spacer(Modifier.width(4.dp))
+            Text(text = "☰", color = UnoColors.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = stringResource(R.string.game_log),
                 color = UnoColors.Gold,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             if (expanded) {
@@ -2122,9 +2137,9 @@ private fun ActionLogPanel(
                 Text(
                     text = stringResource(R.string.game_log_collapse),
                     color = UnoColors.TextSecondary,
-                    fontSize = 8.5.sp,
+                    fontSize = 9.sp,
                 )
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(4.dp))
             }
             Text(
                 text = if (expanded) "▾" else "▴",

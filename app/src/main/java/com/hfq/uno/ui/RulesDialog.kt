@@ -24,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -41,16 +43,54 @@ fun HelpButton(
     Box(
         modifier
             .size(38.dp)
+            .shadow(5.dp, CircleShape)
             .clip(CircleShape)
-            .background(UnoColors.Panel.copy(alpha = 0.9f))
-            .border(1.dp, Color(0x22FFFFFF), CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFFFE9A3), UnoColors.Gold, UnoColors.GoldDeep),
+                ),
+            )
+            .border(1.dp, Color(0x66FFFFFF), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = "?",
+            color = Color(0xFF241A00),
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Black,
+        )
+    }
+}
+
+/** 游戏界面顶部的日志开关：和问号按钮同一尺寸、同一行对齐。 */
+@Composable
+fun LogToggleButton(
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF1B2A42), UnoColors.Panel),
+                ),
+            )
+            .border(
+                1.dp,
+                if (expanded) UnoColors.Gold.copy(alpha = 0.85f) else UnoColors.Gold.copy(alpha = 0.38f),
+                CircleShape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "☰",
             color = UnoColors.Gold,
-            fontSize = 18.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
         )
     }
