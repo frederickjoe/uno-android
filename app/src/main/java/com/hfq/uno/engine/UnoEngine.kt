@@ -53,6 +53,8 @@ class UnoPlayer(
 
     /** No Mercy：手牌达到 25 张被淘汰。 */
     var out: Boolean = false
+    /** 被淘汰瞬间扣进 setAsidePile 的整手牌，仅用于给本人回放逐张摸牌动画。 */
+    var outHand: List<UnoCard> = emptyList()
 
     val cardCount: Int get() = hand.size
     val needsUnoCall: Boolean get() = hand.size == 1 && !calledUno
@@ -419,6 +421,7 @@ class UnoEngine(
             it.hand.clear()
             it.calledUno = false
             it.out = false
+            it.outHand = emptyList()
         }
         drawPile.clear()
         setAsidePile.clear()
@@ -1043,6 +1046,7 @@ class UnoEngine(
         val p = players.getOrNull(seat) ?: return false
         if (p.out) return false
         p.out = true
+        p.outHand = p.hand.toList()
         setAsidePile += p.hand
         p.hand.clear()
         p.calledUno = false
@@ -1132,6 +1136,7 @@ class UnoEngine(
         val p = players.getOrNull(seat) ?: return false
         if (p.out || p.hand.size < 25) return false
         p.out = true
+        p.outHand = p.hand.toList()
         setAsidePile += p.hand
         p.hand.clear()
         p.calledUno = false
@@ -1208,6 +1213,11 @@ class UnoEngine(
                 val hand = JSONArray()
                 p.hand.forEach { hand.put(it.toJson()) }
                 obj.put("hand", hand)
+                // 淘汰后手牌已经扣进 setAsidePile，只给本人留一份快照，
+                // 让逐张摸牌的动画还能继续把牌补进大手牌。
+                val outHand = JSONArray()
+                if (p.out) p.outHand.forEach { outHand.put(it.toJson()) }
+                obj.put("outHand", outHand)
                 // 挑战 / 7 换牌 / 颜色轮盘 / 回合结束时所有手牌都不可出，不把可出牌下发给 UI。
                 val handLocked = challenge != null || pendingSwapSeat >= 0 || rouletteSeat >= 0 ||
                     phase != RoundPhase.PLAYING

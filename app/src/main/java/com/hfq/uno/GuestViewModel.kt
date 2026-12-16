@@ -185,10 +185,22 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         drawFlights.forEach { flight ->
             pendingLands[flight.seat] = (pendingLands[flight.seat] ?: 0) + 1
         }
+        // No Mercy 摸到 25 张被淘汰时，快照里的 hand 已经清空（扣进了 setAsidePile），
+        // 本人视角的 outHand 带着被扣下的整手牌；摸牌动画期间用它当大手牌基线，
+        // 否则大手牌会一直停在摸牌前，等动画播完又突然清空。
+        val ownOut = parsed.players.firstOrNull { it.seat == mySeat }?.out == true
+        val ownDrawPending = drawFlights.any { it.seat == mySeat } ||
+            pendingMyDraws.isNotEmpty() ||
+            flightQueue.any { it.kind == FlightKind.DRAW && it.seat == mySeat }
+        val animationHand = if (ownOut && ownDrawPending && parsed.outHand.isNotEmpty()) {
+            parsed.outHand
+        } else {
+            parsed.myHand
+        }
         // 只藏起自己这次新摸到的牌；已经显示的和已经在等待队列里的都不重复藏。
         if (sameRound && drawFlights.any { it.seat == mySeat }) {
             val known = (ui.myHand + pendingMyDraws).toMutableList()
-            parsed.myHand.forEach { card ->
+            animationHand.forEach { card ->
                 val at = known.indexOf(card)
                 if (at >= 0) known.removeAt(at) else pendingMyDraws += card
             }
@@ -196,6 +208,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         flightQueue.addAll(flights)
         if (flightQueue.isEmpty() && flightJob == null) animating = false
         baseUi = parsed.copy(
+            myHand = animationHand,
             log = sessionLog.toList(),
             toast = ui.toast,
             unoBurstId = unoBurstSeq,
@@ -289,6 +302,10 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
             visualDeckCount = null
             pendingLands.clear()
             pendingMyDraws.clear()
+            // 被淘汰玩家的大手牌只在逐张摸牌动画期间保留，播完后恢复为空。
+            if (baseUi.players.firstOrNull { it.seat == mySeat }?.out == true) {
+                baseUi = baseUi.copy(myHand = emptyList())
+            }
             render()
             flightJob = null
         }

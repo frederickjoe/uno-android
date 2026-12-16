@@ -613,7 +613,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
         if (flight.seat == ui.mySeat) {
             // 引擎里已经摸完了，从当前手牌里找第一张界面上还没有的牌补进来。
-            val engineHand = engine?.players?.getOrNull(ui.mySeat)?.hand.orEmpty()
+            // No Mercy 摸到 25 张被淘汰时引擎已经把手牌扣进 setAsidePile，
+            // 改从 outHand 里找，保证摸牌动画期间大手牌仍然逐张更新。
+            val engineHand = engine?.players?.getOrNull(ui.mySeat)?.let { p ->
+                if (p.out && p.outHand.isNotEmpty()) p.outHand else p.hand
+            }.orEmpty()
             val missing = engineHand.firstOrNull { card ->
                 ui.myHand.count { it == card } < engineHand.count { it == card }
             }

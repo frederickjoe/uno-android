@@ -12,6 +12,7 @@ import com.hfq.uno.engine.UnoEngine
 import com.hfq.uno.engine.UnoEvent
 import com.hfq.uno.engine.UnoType
 import com.hfq.uno.engine.buildNoMercyDeck
+import com.hfq.uno.ui.gameUiFromSnapshot
 import com.hfq.uno.engine.isNoMercyPenaltyCard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -504,6 +505,39 @@ class NoMercyTest {
         // 原来的顶牌 + 两张新加的弃牌都洗回牌堆，共 3 张。
         assertEquals(extra.size, e.drawPile.size)
         assertTrue(e.drawPile.containsAll(extra.filter { it != top }))
+    }
+
+    @Test
+    fun eliminatedSelfSnapshotKeepsOutHandForDrawAnimation() {
+        val e = engine(4)
+        val loser = e.nextSeat(e.currentSeat)
+        assertTrue(e.debugFillHand(loser, 23))
+        assertTrue(e.debugForcePenalty(loser, 2))
+        assertTrue(e.drawCard(loser).ok)
+        assertTrue(e.players[loser].out)
+        assertTrue(e.players[loser].hand.isEmpty())
+
+        val own = e.snapshot(loser)
+        val ownPlayer = (0 until own.getJSONArray("players").length())
+            .map { own.getJSONArray("players").getJSONObject(it) }
+            .first { it.optInt("seat") == loser }
+        assertEquals(0, ownPlayer.getJSONArray("hand").length())
+        assertEquals(25, ownPlayer.getJSONArray("outHand").length())
+        assertTrue(snapshotPlayable(own, loser).isEmpty())
+
+        val ui = gameUiFromSnapshot(own, mySeat = loser, multiplayer = true, guest = true)
+        assertTrue(ui.myHand.isEmpty())
+        assertEquals(25, ui.outHand.size)
+
+        // 其他人的视角不能拿到对方被淘汰时扣下的手牌。
+        val viewer = e.players.first { it.seat != loser }.seat
+        val other = e.snapshot(viewer)
+        val otherPlayers = (0 until other.getJSONArray("players").length())
+            .map { other.getJSONArray("players").getJSONObject(it) }
+        val seen = otherPlayers.first { it.optInt("seat") == loser }
+        assertEquals(0, seen.optInt("count"))
+        assertFalse(seen.has("hand"))
+        assertFalse(seen.has("outHand"))
     }
 
     @Test

@@ -51,6 +51,8 @@ data class GameUi(
     val players: List<PlayerUi> = emptyList(),
     val mySeat: Int = 0,
     val myHand: List<UnoCard> = emptyList(),
+    /** No Mercy 淘汰时被扣下的整手牌；只给本人，用于摸牌动画期间补齐大手牌。 */
+    val outHand: List<UnoCard> = emptyList(),
     val topCard: UnoCard? = null,
     val currentColor: UnoColor = UnoColor.RED,
     val currentSeat: Int = 0,
@@ -161,6 +163,12 @@ fun gameUiFromSnapshot(
             arr.optJSONObject(i)?.let { myHand += UnoCard.fromJson(it) }
         }
     }
+    val outHand = ArrayList<UnoCard>()
+    myRaw?.optJSONArray("outHand")?.let { arr ->
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let { outHand += UnoCard.fromJson(it) }
+        }
+    }
     val playable = LinkedHashSet<Int>()
     val hasPlayableField = myRaw?.has("playable") == true
     myRaw?.optJSONArray("playable")?.let { arr ->
@@ -219,6 +227,7 @@ fun gameUiFromSnapshot(
         players = players,
         mySeat = mySeat,
         myHand = myHand,
+        outHand = outHand,
         topCard = top,
         currentColor = currentColor,
         currentSeat = currentSeat,
