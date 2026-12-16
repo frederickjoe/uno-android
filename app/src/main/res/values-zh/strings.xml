@@ -146,6 +146,7 @@
     <string name="game_roulette_waiting">等待 %1$s 选择颜色…</string>
     <string name="game_roulette_pick">颜色轮盘：选一个颜色</string>
     <string name="game_swap_waiting">等待 %1$s 选择换牌对象…</string>
+    <string name="game_swap_pick">7 换牌：点击玩家头像交换手牌</string>
     <string name="game_eliminated">已淘汰</string>
     <string name="game_mercy_rule">手牌达到 25 张就会被淘汰。</string>
 

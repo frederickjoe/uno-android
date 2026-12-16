@@ -146,6 +146,7 @@
     <string name="game_roulette_waiting">Waiting for %1$s to pick a color…</string>
     <string name="game_roulette_pick">Color Roulette — pick a color</string>
     <string name="game_swap_waiting">Waiting for %1$s to choose who to swap hands with…</string>
+    <string name="game_swap_pick">7 Swap — tap a player\'s avatar to swap hands.</string>
     <string name="game_eliminated">Out</string>
     <string name="game_mercy_rule">Reach 25 cards and you are out.</string>
 

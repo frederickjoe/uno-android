@@ -102,7 +102,6 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import androidx.compose.ui.window.Dialog
 import com.hfq.uno.R
 import com.hfq.uno.engine.UnoCard
 import com.hfq.uno.engine.UnoColor
@@ -367,10 +366,21 @@ fun GameScreen(
             else -> ui.playableIndices
         }
     }
-    // 失去操作权（比如弹出 +4 挑战）时清掉之前选中的牌。
-    LaunchedEffect(ui.isMyTurn) {
-        if (!ui.isMyTurn) selectedIndex = -1
+    // 失去操作权（比如弹出 +4 挑战）时清掉之前选中的牌和待选颜色状态。
+    LaunchedEffect(ui.isMyTurn, ui.myHand) {
+        if (!ui.isMyTurn) {
+            selectedIndex = -1
+            wildIndex = null
+        } else {
+            val wi = wildIndex
+            if (wi != null && (wi !in ui.myHand.indices ||
+                    !ui.myHand[wi].isWild || ui.myHand[wi].type == UnoType.WILD_COLOR_ROULETTE)
+            ) {
+                wildIndex = null
+            }
+        }
     }
+    val wildColorPending = wildIndex != null
 
     // 页面背景跟随当前牌色；蓝色保持原来的深蓝。
     val tint = boardTint(ui.currentColor)
@@ -492,6 +502,7 @@ fun GameScreen(
                 SeatRing(
                     ui = ui,
                     onCatchUno = onCatchUno,
+                    onSwapTarget = onSwapTarget,
                     containerWidth = maxWidth,
                     containerHeight = maxHeight,
                     onStackCenter = { seat, offset -> seatStackCenters[seat] = offset },
@@ -512,6 +523,7 @@ fun GameScreen(
                 CenterTable(
                     ui = ui,
                     onDraw = onDraw,
+                    pickingWildColor = wildColorPending,
                     onPileCenters = { draw, discard ->
                         drawPileCenter = draw
                         discardCenter = discard
@@ -556,26 +568,42 @@ fun GameScreen(
                 playable = playable,
                 selectedIndex = selectedIndex,
                 onSelect = { index ->
-                    if (index in playable) selectedIndex = index else selectedIndex = -1
+                    // 再次点击已选中的牌取消选中（也同时取消万能牌的待选颜色）；
+                    // 点击其他可出的牌则直接切换选中。
+                    wildIndex = null
+                    selectedIndex = if (index in playable && index != selectedIndex) index else -1
                 },
                 onPlaySelected = {
                     val index = selectedIndex
                     val card = ui.myHand.getOrNull(index)
                     if (card == null) {
                         selectedIndex = -1
+                        wildIndex = null
                     } else if (card.isWild && card.type != UnoType.WILD_COLOR_ROULETTE) {
                         wildIndex = index
                     } else {
+                        wildIndex = null
                         onPlayCard(index, null)
+                        selectedIndex = -1
+                    }
+                },
+                wildColorPending = wildColorPending,
+                onWildColor = { color ->
+                    val index = wildIndex
+                    wildIndex = null
+                    if (index != null) {
+                        onPlayCard(index, color)
                         selectedIndex = -1
                     }
                 },
                 onDraw = {
                     selectedIndex = -1
+                    wildIndex = null
                     onDraw()
                 },
                 onPass = {
                     selectedIndex = -1
+                    wildIndex = null
                     onPass()
                 },
                 onRouletteColor = onRouletteColor,
@@ -639,21 +667,6 @@ fun GameScreen(
             RoundOverOverlay(ui = ui, onNextRound = onNextRound, onLeave = { showLeaveConfirm = true })
         }
 
-        // No Mercy：7 换牌 / 颜色轮盘。轮到自己时固定在底部出面板；
-        // 等别人选时只在中央黄色状态文字里说明，不再弹方框面板。
-        if (ui.pendingSwapSeat == ui.mySeat) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                SwapSheet(ui = ui, onPick = onSwapTarget)
-            }
-        }
-
         ui.toast?.let { text ->
             Box(
                 Modifier
@@ -695,17 +708,6 @@ fun GameScreen(
         }
     }
 
-    wildIndex?.let { index ->
-        ColorPickerDialog(
-            mercy = ui.noMercy,
-            onPick = { color ->
-                wildIndex = null
-                onPlayCard(index, color)
-                selectedIndex = -1
-            },
-            onDismiss = { wildIndex = null },
-        )
-    }
 }
 
 @Composable
@@ -801,6 +803,7 @@ private fun seatCenter(
 private fun SeatRing(
     ui: GameUi,
     onCatchUno: (Int) -> Unit,
+    onSwapTarget: (Int) -> Unit,
     containerWidth: Dp,
     containerHeight: Dp,
     onStackCenter: (Int, Offset) -> Unit = { _, _ -> },
@@ -810,13 +813,18 @@ private fun SeatRing(
     val geometry = ringGeometry(containerWidth, containerHeight)
     val turnTotalMs = ui.config.turnSeconds.coerceIn(5, 60) * 1000L
     val showTurnTimer = ui.multiplayer && !ui.roundOver && ui.challenge == null
+    val swapChoosing = ui.pendingSwapSeat == ui.mySeat && !ui.roundOver
     ui.players.forEach { player ->
         val (centerX, centerY) = seatCenter(ui, containerWidth, containerHeight, player.seat)
+        val swapSelectable = swapChoosing && !player.isMe && !player.out
         PlayerChip(
             player = player,
             // 房主会晚 100ms 才把 catchable 置真，保证本人的 UNO 按钮先出现。
+            // 7 换牌选择期间先让头像框响应换牌点击，不和抢喊冲突。
             catchable = !player.isMe && player.catchable &&
-                ui.challenge == null && !ui.roundOver,
+                ui.challenge == null && !ui.roundOver && !swapChoosing,
+            swapSelectable = swapSelectable,
+            showCardCount = swapSelectable,
             turnRemainingMs = if (showTurnTimer && player.seat == ui.currentSeat) {
                 ui.turnRemainingMs
             } else {
@@ -830,6 +838,7 @@ private fun SeatRing(
                 )
                 .width(geometry.seatW),
             onCatchUno = { onCatchUno(player.seat) },
+            onSwapPick = { onSwapTarget(player.seat) },
             onStackCenter = { onStackCenter(player.seat, it) },
         )
     }
@@ -1218,6 +1227,7 @@ private fun CardFlight(
 private fun CardCountStack(
     count: Int,
     highlight: Boolean,
+    showCount: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // 没有牌（含换牌起飞中）也保留牌位高度，头像框不会突然变扁。
@@ -1257,6 +1267,33 @@ private fun CardCountStack(
                         },
                     ),
             )
+        }
+        if (showCount) {
+            // 金色小圆徽章显示张数，和头像框右上角的胜场星章保持同一套视觉。
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .height(16.dp)
+                    .widthIn(min = 16.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFFFFE9A3), UnoColors.Gold, UnoColors.GoldDeep),
+                        ),
+                    )
+                    .border(0.8.dp, Color(0xFF8A6200), CircleShape)
+                    .padding(horizontal = 2.5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = count.toString(),
+                    color = Color(0xFF241A00),
+                    fontSize = 9.sp,
+                    lineHeight = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -1348,13 +1385,17 @@ private fun PlayerChip(
     player: PlayerUi,
     catchable: Boolean,
     modifier: Modifier,
+    swapSelectable: Boolean = false,
+    showCardCount: Boolean = false,
     turnRemainingMs: Long = -1L,
     turnTotalMs: Long = 0L,
     onCatchUno: () -> Unit,
+    onSwapPick: () -> Unit = {},
     onStackCenter: (Offset) -> Unit = {},
 ) {
     val showTurnArc = player.isTurn && turnRemainingMs >= 0L && turnTotalMs > 0L
     val ring = when {
+        swapSelectable -> UnoColors.Gold
         catchable -> UnoColors.Danger
         player.isTurn && !showTurnArc -> UnoColors.Gold
         else -> Color(0x22FFFFFF)
@@ -1365,14 +1406,21 @@ private fun PlayerChip(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(
-                    if (catchable) UnoColors.Danger.copy(alpha = 0.45f) else Color.Transparent,
+                    when {
+                        catchable -> UnoColors.Danger.copy(alpha = 0.45f)
+                        swapSelectable -> UnoColors.Gold.copy(alpha = 0.16f)
+                        else -> Color.Transparent
+                    },
                 )
                 .border(
-                    if (catchable || (player.isTurn && !showTurnArc)) 2.dp else 1.dp,
+                    if (swapSelectable || catchable || (player.isTurn && !showTurnArc)) 2.dp else 1.dp,
                     ring,
                     RoundedCornerShape(14.dp),
                 )
-                .clickable(enabled = catchable, onClick = onCatchUno),
+                .clickable(
+                    enabled = swapSelectable || catchable,
+                    onClick = { if (swapSelectable) onSwapPick() else onCatchUno() },
+                ),
         ) {
             Column(
                 Modifier
@@ -1421,6 +1469,7 @@ private fun PlayerChip(
                 CardCountStack(
                     count = player.cardCount,
                     highlight = player.cardCount == 1,
+                    showCount = showCardCount,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 2.dp)
@@ -1546,6 +1595,7 @@ private fun WinsBadge(wins: Int, modifier: Modifier = Modifier) {
 private fun CenterTable(
     ui: GameUi,
     onDraw: () -> Unit,
+    pickingWildColor: Boolean = false,
     onPileCenters: ((drawPile: Offset, discard: Offset) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -1643,10 +1693,12 @@ private fun CenterTable(
                         R.string.game_roulette_waiting,
                         ui.players.firstOrNull { it.seat == ui.rouletteSeat }?.name.orEmpty(),
                     )
-                    ui.pendingSwapSeat >= 0 && ui.pendingSwapSeat != ui.mySeat -> stringResource(
+                    ui.pendingSwapSeat == ui.mySeat -> stringResource(R.string.game_swap_pick)
+                    ui.pendingSwapSeat >= 0 -> stringResource(
                         R.string.game_swap_waiting,
                         ui.players.firstOrNull { it.seat == ui.pendingSwapSeat }?.name.orEmpty(),
                     )
+                    pickingWildColor -> stringResource(R.string.game_select_color)
                     ui.hasChoicePending -> stringResource(R.string.game_your_turn)
                     ui.mustPlayDrawn -> stringResource(R.string.error_must_play_drawn)
                     ui.isMyTurn && ui.afterDrawSeat == ui.mySeat -> stringResource(R.string.game_drawn_playable)
@@ -1657,7 +1709,7 @@ private fun CenterTable(
                     )
                 },
                 color = if (ui.isMyTurn || ui.rouletteSeat >= 0 || ui.pendingSwapSeat >= 0 ||
-                    ui.challenge?.targetSeat == ui.mySeat
+                    ui.challenge?.targetSeat == ui.mySeat || pickingWildColor
                 ) {
                     UnoColors.Gold
                 } else {
@@ -1712,6 +1764,8 @@ private fun MyArea(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     onPlaySelected: () -> Unit,
+    wildColorPending: Boolean,
+    onWildColor: (UnoColor) -> Unit,
     onDraw: () -> Unit,
     onPass: () -> Unit,
     onRouletteColor: (UnoColor) -> Unit,
@@ -1850,6 +1904,21 @@ private fun MyArea(
                         )
                     }
                 }
+            } else if (wildColorPending && !ui.roundOver) {
+                // 万能牌换色：和颜色轮盘一样直接在手牌下方动作区选色，不再弹 modal。
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    UnoColor.playableColors.forEach { color ->
+                        RouletteColorChip(
+                            color = color,
+                            mercy = ui.noMercy,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onWildColor(color) },
+                        )
+                    }
+                }
             } else if (ui.isMyTurn && !ui.roundOver && !ui.animating) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1942,66 +2011,6 @@ private fun ActionButton(
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
         )
-    }
-}
-
-@Composable
-private fun SwapSheet(ui: GameUi, onPick: (Int) -> Unit) {
-    val candidates = ui.players.filter { !it.out && it.seat != ui.mySeat }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .widthIn(max = 480.dp)
-            .shadow(18.dp, RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
-            .background(UnoColors.Panel)
-            .border(2.dp, UnoColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.game_swap_title),
-            color = UnoColors.Gold,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Black,
-        )
-        Spacer(Modifier.height(8.dp))
-        LazyColumn(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = 210.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(candidates.size) { index ->
-                val p = candidates[index]
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(UnoColors.PanelLight)
-                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
-                        .clickable { onPick(p.seat) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(text = p.avatar, fontSize = 20.sp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = p.name,
-                        color = UnoColors.TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stringResource(R.string.game_cards, p.cardCount),
-                        color = UnoColors.TextSecondary,
-                        fontSize = 12.sp,
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -2185,77 +2194,6 @@ private fun ActionLogPanel(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ColorPickerDialog(
-    mercy: Boolean,
-    onPick: (UnoColor) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(UnoColors.Panel)
-                .border(1.dp, Color(0x55FFD166), RoundedCornerShape(22.dp))
-                .padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(R.string.game_select_color),
-                color = UnoColors.TextPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                UnoColor.playableColors.forEach { color ->
-                    val base = unoColor(color)
-                    Box(
-                        Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (mercy) {
-                                    Brush.radialGradient(
-                                        listOf(darken(base, 0.86f), darken(base, 0.46f)),
-                                    )
-                                } else {
-                                    androidx.compose.ui.graphics.SolidColor(base)
-                                },
-                            )
-                            .border(
-                                2.dp,
-                                if (mercy) Color(0x66FFFFFF) else Color(0xAAFFFFFF),
-                                CircleShape,
-                            )
-                            .clickable { onPick(color) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = colorName(color),
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            style = TextStyle(
-                                shadow = if (mercy) {
-                                    Shadow(Color(0xCC000000), Offset(0f, 1f), 3f)
-                                } else {
-                                    null
-                                },
-                            ),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel), color = UnoColors.TextSecondary)
             }
         }
     }
