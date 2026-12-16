@@ -732,7 +732,7 @@ private fun TopBar(
         }
         Row(
             Modifier.align(Alignment.CenterEnd),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LogToggleButton(expanded = logExpanded, onClick = onToggleLog)

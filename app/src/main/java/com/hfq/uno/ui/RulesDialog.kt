@@ -42,8 +42,8 @@ fun HelpButton(
 ) {
     Box(
         modifier
-            .size(38.dp)
-            .shadow(5.dp, CircleShape)
+            .size(30.dp)
+            .shadow(3.dp, CircleShape)
             .clip(CircleShape)
             .background(
                 Brush.verticalGradient(
@@ -57,7 +57,7 @@ fun HelpButton(
         Text(
             text = "?",
             color = Color(0xFF241A00),
-            fontSize = 19.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Black,
         )
     }
@@ -72,7 +72,7 @@ fun LogToggleButton(
 ) {
     Box(
         modifier
-            .size(38.dp)
+            .size(30.dp)
             .clip(CircleShape)
             .background(
                 Brush.verticalGradient(
@@ -90,7 +90,7 @@ fun LogToggleButton(
         Text(
             text = "☰",
             color = UnoColors.Gold,
-            fontSize = 17.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
         )
     }
