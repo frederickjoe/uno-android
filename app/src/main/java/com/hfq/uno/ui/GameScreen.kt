@@ -346,6 +346,7 @@ fun GameScreen(
     var selectedIndex by rememberSaveable(ui.roundNumber) { mutableStateOf(-1) }
     var wildIndex by remember { mutableStateOf<Int?>(null) }
     var showLeaveConfirm by remember { mutableStateOf(false) }
+    var showRules by remember { mutableStateOf(false) }
     var logExpanded by rememberSaveable { mutableStateOf(false) }
     // 牌堆 / 顶牌在容器里的真实位置：飞牌动画直接落到它们身上，避免布局变化时对不齐。
     var containerOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -403,7 +404,11 @@ fun GameScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            TopBar(ui = ui, onLeave = { showLeaveConfirm = true })
+            TopBar(
+                ui = ui,
+                onLeave = { showLeaveConfirm = true },
+                onHelp = { showRules = true },
+            )
 
             BoxWithConstraints(
                 Modifier
@@ -679,6 +684,10 @@ fun GameScreen(
                 },
             )
         }
+
+        if (showRules) {
+            RulesDialog(onDismiss = { showRules = false })
+        }
         }
     }
 
@@ -696,7 +705,7 @@ fun GameScreen(
 }
 
 @Composable
-private fun TopBar(ui: GameUi, onLeave: () -> Unit) {
+private fun TopBar(ui: GameUi, onLeave: () -> Unit, onHelp: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -711,6 +720,10 @@ private fun TopBar(ui: GameUi, onLeave: () -> Unit) {
         ) {
             Text(text = "‹ " + stringResource(R.string.common_leave), color = UnoColors.Gold, fontSize = 13.sp)
         }
+        HelpButton(
+            onClick = onHelp,
+            modifier = Modifier.align(Alignment.CenterEnd),
+        )
         Column(
             Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,

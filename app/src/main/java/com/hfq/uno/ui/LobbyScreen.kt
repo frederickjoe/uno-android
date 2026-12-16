@@ -88,6 +88,7 @@ fun LobbyScreen(
     var language by rememberSaveable { mutableStateOf(AppLocale.savedTag(context)) }
     var showAvatarMenu by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showRules by remember { mutableStateOf(false) }
     val difficulty = Difficulty.entries.firstOrNull { it.name == difficultyName } ?: Difficulty.NORMAL
     val mode = GameMode.entries.firstOrNull { it.name == modeName } ?: GameMode.CLASSIC
 
@@ -252,6 +253,19 @@ fun LobbyScreen(
             contentAlignment = Alignment.Center,
         ) {
             Text(text = "⚙", color = UnoColors.Gold, fontSize = 18.sp)
+        }
+
+        // 右上角玩法说明。
+        HelpButton(
+            onClick = { showRules = true },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(end = 12.dp, top = 8.dp),
+        )
+
+        if (showRules) {
+            RulesDialog(onDismiss = { showRules = false })
         }
 
         if (showAvatarMenu) {

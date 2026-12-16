@@ -78,6 +78,21 @@
     <string name="lobby_rule_unos">剩一张牌时要喊 UNO，否则别人可以抢喊罚你抽牌。</string>
     <string name="lobby_rule_challenge">怀疑对方 +4 作弊时可以挑战，赢了让他抽 4 张。</string>
 
+
+    <string name="rules_title">玩法说明</string>
+    <string name="rules_basic_title">基本规则</string>
+    <string name="rules_basic_body">先把手中的牌出完就获胜。出牌要和顶牌颜色相同，或数字/符号相同，也可以出万能牌。没有能出的牌就摸一张。</string>
+    <string name="rules_action_title">功能牌</string>
+    <string name="rules_action_body">禁止：下家跳过一回合。\n反转：改变出牌方向；两人局时视为跳过对手，你继续出牌。\n+2：下家罚抽 2 张（经典模式可叠 +2 或 +4）。\n万能牌：选择一种颜色。\n+4：下家罚抽 4 张；经典模式下，如果下家认为你手里有同色牌，可以挑战。</string>
+    <string name="rules_uno_title">UNO 与抢喊</string>
+    <string name="rules_uno_body">出最后一张牌前要先喊 UNO。如果只剩一张却没喊，其他人可以抢喊，你要罚抽 2 张。别人忘喊 UNO 时，你也可以赶在对方喊出前抢喊。</string>
+    <string name="rules_classic_title">经典模式</string>
+    <string name="rules_classic_body">108 张牌。摸牌后可以打出刚摸到的牌，也可以选择不出。叠牌：+2 可以用 +2 或 +4 叠下去；接不住就摸走累计罚抽并跳过回合。+4 挑战：接受则抽 4 张；挑战成功，出 +4 的人抽 4 张；挑战失败，你抽 6 张。</string>
+    <string name="rules_mercy_title">毫不留情</string>
+    <string name="rules_mercy_body">168 张牌，最后留在场上的玩家获胜。手牌达到 25 张立即淘汰，手牌会被扣下，牌堆摸空时和弃牌一起洗回牌堆。\n新增牌：彩色 +4、跳过所有人、弃同色（弃掉所有同色牌）、万能反转 +4、万能 +6、万能 +10，以及特殊的 0 和 7。\n叠牌：只能用面值不小于当前罚抽的抽牌牌继续叠（+2、+4、+6、+10、万能反转 +4）。彩色 +4 必须和当前颜色相同；同牌型可以跨色；万能抽牌牌不受颜色限制。接不住就摸走全部罚抽并跳过回合。没有能出的牌要一直摸，摸到能出的牌后必须立刻打出。\n0：所有玩家把整手牌传给下家。\n7：必须和另一名未淘汰玩家交换手牌；如果 7 是最后一张牌，直接获胜。\n颜色轮盘：下家选择一种颜色，并一直摸到出现该颜色为止；摸到的牌都进手牌，之后以该颜色继续。\n毫不留情没有 +4 挑战。</string>
+    <string name="rules_controls_title">操作提示</string>
+    <string name="rules_controls_body">发光的牌可以出。点选一张手牌，再点底部动作区的「出牌」或「摸牌」。选颜色、挑战等按钮也会出现在手牌下方的动作区。联机模式有回合倒计时，超时会自动打出第一张能出的牌；一张都不能出就摸一张。</string>
+
     <string name="game_round">第 %1$d 局</string>
     <string name="game_round_wins_short">胜 %1$d</string>
     <string name="game_direction_clockwise">顺时针</string>

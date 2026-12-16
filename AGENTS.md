@@ -65,6 +65,7 @@ $GRADLE -p . assembleRelease --console=plain
 | `ui/CardFlight.kt` | 飞牌动画模型、方向、时长与事件映射 |
 | `ui/UiState.kt` | `GameUi` 与快照解析 |
 | `ui/GameTexts.kt` | 日志/错误/难度/颜色文案 |
+| `ui/RulesDialog.kt` | 大厅与游戏界面右上角问号按钮及多语言玩法说明弹窗 |
 | `ui/CardView.kt` | 纯 Compose 牌面绘制 |
 
 ## 5. i18n

@@ -78,6 +78,21 @@
     <string name="lobby_rule_unos">Call UNO when you have one card, or others can catch you.</string>
     <string name="lobby_rule_challenge">Challenge a +4 if you think the player had a matching color.</string>
 
+
+    <string name="rules_title">How to Play</string>
+    <string name="rules_basic_title">Basics</string>
+    <string name="rules_basic_body">Be the first to empty your hand. Play a card that matches the top card\'s color, number or symbol, or play a wild. If you cannot play, draw a card.</string>
+    <string name="rules_action_title">Action cards</string>
+    <string name="rules_action_body">Skip: the next player loses their turn.\nReverse: flips the direction; with 2 players the opponent is skipped and you play again.\n+2: the next player draws 2 (can be stacked with +2 or +4 in Classic).\nWild: choose a color.\n+4: the next player draws 4. In Classic they may challenge if they think you had a matching color.</string>
+    <string name="rules_uno_title">UNO and catching</string>
+    <string name="rules_uno_body">When playing your last card, call UNO first. If you are left with one card without calling, other players can catch you: you draw 2. You can also catch an opponent who forgets before they call UNO.</string>
+    <string name="rules_classic_title">Classic mode</string>
+    <string name="rules_classic_body">108-card deck. After drawing you may play the drawn card or pass. Penalty chain: +2 can be stacked with +2 or +4; if you cannot stack, draw the accumulated penalty and lose your turn. +4 challenge: accept and draw 4; a successful challenge makes the +4 player draw 4; a failed challenge makes you draw 6.</string>
+    <string name="rules_mercy_title">Show\'em No Mercy</string>
+    <string name="rules_mercy_body">168 cards, last player standing wins. Reach 25 cards in hand and you are eliminated; your hand is set aside and reshuffled when the deck runs out.\nNew cards: colored +4, Skip Everyone, Discard All (discard all cards of one color), Wild Reverse +4, Wild +6, Wild +10, plus special 0 and 7.\nPenalty chain: play a draw card with equal or higher value (+2, +4, +6, +10, or Wild Reverse +4). A colored +4 must match the current color; same-type cards can be any color; wild draw cards ignore color. If you cannot stack, draw the whole penalty and lose your turn. No playable card? Draw until you get one, then play it immediately.\n0: every player passes their hand to the next player.\n7: you must swap hands with another surviving player; if 7 is your last card, you win immediately.\nColor Roulette: the next player picks a color and keeps drawing until that color appears; those cards go to their hand and that color continues the game.\nThere is no +4 challenge in No Mercy.</string>
+    <string name="rules_controls_title">Controls</string>
+    <string name="rules_controls_body">Glowing cards can be played. Tap a card to select it, then tap Play or Draw in the bottom action bar. Color pickers and challenge buttons also appear there. In multiplayer, when the turn timer runs out the player automatically plays a playable card, or draws one if none can be played.</string>
+
     <string name="game_round">Round %1$d</string>
     <string name="game_round_wins_short">Wins %1$d</string>
     <string name="game_direction_clockwise">Clockwise</string>
