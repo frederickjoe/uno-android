@@ -35,6 +35,7 @@ import com.hfq.uno.ui.flightsFromEvents
 import com.hfq.uno.ui.formatEvent
 import com.hfq.uno.ui.gameUiFromSnapshot
 import com.hfq.uno.ui.nextDeckCount
+import com.hfq.uno.ui.pendingDrawCards
 import com.hfq.uno.ui.playErrorText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -612,15 +613,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             ui = ui.copy(players = players)
         }
         if (flight.seat == ui.mySeat) {
-            // 引擎里已经摸完了，从当前手牌里找第一张界面上还没有的牌补进来。
+            // 引擎里已经摸完了，把已显示的手牌按序对掉，剩下的第一张就是这次落地要补的牌
+            // （保持引擎顺序，动画期间的补牌顺序和动画结束后的最终顺序一致）。
             // No Mercy 摸到 25 张被淘汰时引擎已经把手牌扣进 setAsidePile，
             // 改从 outHand 里找，保证摸牌动画期间大手牌仍然逐张更新。
             val engineHand = engine?.players?.getOrNull(ui.mySeat)?.let { p ->
                 if (p.out && p.outHand.isNotEmpty()) p.outHand else p.hand
             }.orEmpty()
-            val missing = engineHand.firstOrNull { card ->
-                ui.myHand.count { it == card } < engineHand.count { it == card }
-            }
+            val missing = pendingDrawCards(engineHand, ui.myHand).firstOrNull()
             if (missing != null) {
                 ui = ui.copy(myHand = ui.myHand + missing)
             }

@@ -36,6 +36,21 @@ fun nextDeckCount(current: Int, finalDeck: Int, drawsAfter: Int): Int =
         (finalDeck + drawsAfter).coerceAtLeast(0)
     }
 
+/**
+ * 引擎手牌顺序里还没显示到界面上的牌（保持引擎顺序，也就是摸牌顺序）。
+ * 已显示的牌按显示顺序逐张消耗引擎手牌里的同值牌，剩下的就是待补的新牌。
+ * 不能用「第一张数量缺口」的扫法：手里有重复牌时会拿旧牌顶数，
+ * 导致动画期间逐张补牌的顺序和动画结束后引擎手牌的最终顺序对不上。
+ */
+fun pendingDrawCards(engineHand: List<UnoCard>, displayed: List<UnoCard>): List<UnoCard> {
+    val remaining = engineHand.toMutableList()
+    displayed.forEach { shown ->
+        val at = remaining.indexOf(shown)
+        if (at >= 0) remaining.removeAt(at)
+    }
+    return remaining
+}
+
 object CardFlightTiming {
     const val PLAY_MS = 620L
     const val DRAW_MS = 520L

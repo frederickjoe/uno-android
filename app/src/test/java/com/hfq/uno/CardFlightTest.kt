@@ -9,6 +9,7 @@ import com.hfq.uno.ui.FlightKind
 import com.hfq.uno.ui.flightWaves
 import com.hfq.uno.ui.flightsFromEvents
 import com.hfq.uno.ui.nextDeckCount
+import com.hfq.uno.ui.pendingDrawCards
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -162,5 +163,23 @@ class CardFlightTest {
         // 已经显示 0 却还能摸出牌：说明洗过牌，跳到新牌堆数再继续减。
         assertEquals(92, nextDeckCount(0, 80, 12))
         assertEquals(80, nextDeckCount(0, 80, 0))
+    }
+
+    @Test
+    fun pendingDrawCardsKeepsEngineOrderWithDuplicates() {
+        val red5 = UnoCard(UnoColor.RED, UnoType.NUMBER, 5)
+        val blue5 = UnoCard(UnoColor.BLUE, UnoType.NUMBER, 5)
+        val green7 = UnoCard(UnoColor.GREEN, UnoType.NUMBER, 7)
+        // 手里已有红5，又摸到 蓝5、红5：待补队列必须按引擎顺序 [蓝5, 红5]，
+        // 不能被旧红5顶数变成 [红5, 蓝5]（动画期顺序会和最终顺序对不上）。
+        val engineHand = listOf(red5, blue5, red5)
+        assertEquals(listOf(blue5, red5), pendingDrawCards(engineHand, listOf(red5)))
+        // 逐张落地后逐张消耗。
+        assertEquals(listOf(red5), pendingDrawCards(engineHand, listOf(red5, blue5)))
+        assertEquals(emptyList<UnoCard>(), pendingDrawCards(engineHand, listOf(red5, blue5, red5)))
+        // 旧手牌有多张同值牌时也要按序对掉。
+        assertEquals(listOf(blue5), pendingDrawCards(listOf(red5, red5, blue5), listOf(red5, red5)))
+        // 界面上有引擎里已经不存在的牌（换牌中途等）不影响对齐。
+        assertEquals(listOf(blue5), pendingDrawCards(listOf(red5, blue5), listOf(green7, red5)))
     }
 }
