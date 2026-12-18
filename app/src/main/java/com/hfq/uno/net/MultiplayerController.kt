@@ -422,6 +422,22 @@ class MultiplayerController(private val appContext: Context) {
         }
     }
 
+    /**
+     * 仅 debug：绕过 WiFi Direct 与服务发现，直接连指定 IP 的房主
+     * （本机跑模拟房主 + adb reverse tcp:48232 联调客人端用）。
+     */
+    fun debugConnectDirect(host: String) {
+        clearError()
+        val address = runCatching { java.net.InetAddress.getByName(host) }.getOrNull() ?: return
+        val c = client ?: UnoClient(scope, clientCallbacks).also { client = it }
+        clientConnected = true
+        joining = true
+        _phase.value = MpPhase.LOBBY
+        val (name, avatar) = guestIdentity()
+        Log.d("UnoMp", "debugConnectDirect -> $address")
+        c.connect(address, name, avatar)
+    }
+
     fun refreshRooms() {
         val w = wifi ?: return
         if (w.isDiscovering) {

@@ -88,6 +88,9 @@ class MainActivity : ComponentActivity() {
                 "com.hfq.uno.DEBUG_DECK" -> vm.debugTrimDeck(
                     keep = intent.getIntExtra("count", 3),
                 )
+                // 联机联调：绕过 WiFi Direct 直连本机模拟房主（adb reverse 48232）。
+                "com.hfq.uno.DEBUG_CONNECT_GUEST" -> com.hfq.uno.net.Mp.get(application)
+                    .debugConnectDirect(intent.getStringExtra("host") ?: "127.0.0.1")
             }
         }
     }
@@ -119,6 +122,7 @@ class MainActivity : ComponentActivity() {
                 addAction("com.hfq.uno.DEBUG_PASS")
                 addAction("com.hfq.uno.DEBUG_OUT")
                 addAction("com.hfq.uno.DEBUG_DECK")
+                addAction("com.hfq.uno.DEBUG_CONNECT_GUEST")
             }
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(debugReceiver, filter, Context.RECEIVER_EXPORTED)

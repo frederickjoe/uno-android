@@ -26,6 +26,19 @@ fun hideNewGuestDraws(previousHand: List<UnoCard>, hidden: MutableList<UnoCard>,
 }
 
 /**
+ * 被积压的飞牌越多，每波播得越快，保证客人端的动画总能追上牌桌节奏。
+ * 否则队列只增不减（牌桌动作节奏略快于动画时长）：座位张数被 pendingLands
+ * 扣成 0、animating 永远为 true、轮到客人时积压还没播完，超时代打又产生
+ * 新飞牌，客人端就永远卡住。返回播放时长倍率（越小越快）。
+ */
+fun guestFlightPace(backlog: Int): Float = when {
+    backlog <= 2 -> 1f
+    backlog <= 5 -> 0.55f
+    backlog <= 9 -> 0.3f
+    else -> 0.14f
+}
+
+/**
  * 客人端 render：在快照解析结果 base 上叠加摸牌/换牌动画的临时显示状态。
  * 中央 UNO 按钮读的 myUnoRequired 来自快照原始状态，这里绝不能用调整后的
  * cardCount 反推按钮显隐——被抢喊/罚抽后显示张数经过 1 时按钮会闪现甚至卡住。

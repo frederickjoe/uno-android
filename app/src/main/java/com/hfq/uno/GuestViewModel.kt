@@ -21,6 +21,7 @@ import com.hfq.uno.ui.Screen
 import com.hfq.uno.ui.flightsFromEvents
 import com.hfq.uno.ui.formatEvent
 import com.hfq.uno.ui.guestAnimationHand
+import com.hfq.uno.ui.guestFlightPace
 import com.hfq.uno.ui.hideNewGuestDraws
 import com.hfq.uno.ui.renderGuestDisplay
 import kotlinx.coroutines.Job
@@ -251,7 +252,10 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                 }
                 animating = true
                 render()
-                delay(wave.maxOf { CardFlightTiming.durationMs(it) })
+                // 掉队加速：牌桌动作节奏略快于动画时长，队列不主动追平就会
+                // 越积越多，客人端张数被扣成 0、按钮永远被动画锁住。
+                val pace = guestFlightPace(flightQueue.size + wave.size)
+                delay((wave.maxOf { CardFlightTiming.durationMs(it) } * pace).toLong().coerceAtLeast(60L))
                 val draws = wave.filter { it.kind == FlightKind.DRAW }
                 if (draws.isNotEmpty()) {
                     // 牌落到座位，迷你手牌才 +1；自己摸的牌同时在大牌里露出来。

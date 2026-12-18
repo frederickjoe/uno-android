@@ -12,6 +12,7 @@ import com.hfq.uno.ui.GameUi
 import com.hfq.uno.ui.flightsFromEvents
 import com.hfq.uno.ui.gameUiFromSnapshot
 import com.hfq.uno.ui.guestAnimationHand
+import com.hfq.uno.ui.guestFlightPace
 import com.hfq.uno.ui.hideNewGuestDraws
 import com.hfq.uno.ui.nextDeckCount
 import com.hfq.uno.ui.renderGuestDisplay
@@ -275,6 +276,23 @@ class GuestMultiplayerSimTest {
         assertFalse(sim.ui.roundOver)
         // 回合已经移到下家，客人解锁后可以正常等待自己的回合。
         assertEquals(e.nextSeat(guest), sim.ui.currentSeat)
+    }
+
+    @Test
+    fun guestFlightPaceAcceleratesWithBacklog() {
+        assertEquals(1f, guestFlightPace(0), 0f)
+        assertEquals(1f, guestFlightPace(2), 0f)
+        assertEquals(0.55f, guestFlightPace(3), 0f)
+        assertEquals(0.55f, guestFlightPace(5), 0f)
+        assertEquals(0.3f, guestFlightPace(6), 0f)
+        assertEquals(0.3f, guestFlightPace(9), 0f)
+        assertEquals(0.14f, guestFlightPace(10), 0f)
+        assertEquals(0.14f, guestFlightPace(40), 0f)
+        // 积压越多速度倍率越小（单调不增），保证队列一定能追平。
+        (1..40).forEach { backlog ->
+            assertTrue(guestFlightPace(backlog) <= guestFlightPace(backlog - 1))
+        }
+        assertTrue(guestFlightPace(40) > 0f)
     }
 
     @Test
