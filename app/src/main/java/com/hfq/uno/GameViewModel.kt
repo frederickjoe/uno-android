@@ -468,8 +468,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
 
     // ---------- 联机（客人动作） ----------
 
+    /**
+     * 客人动作在飞行动画中到达时不能静默丢弃：丢弃后界面毫无反馈，
+     * 客人会一直锁在等待里（挑战要等 18 秒超时、出牌要等回合超时）。
+     * 这里等动画播完再重放，各入口自带座位/阶段校验，过期动作自动失效。
+     */
+    private fun deferRemote(action: () -> Unit) {
+        viewModelScope.launch {
+            awaitIdle()
+            action()
+        }
+    }
+
     override fun applyRemotePlay(seat: Int, cardIndex: Int, color: UnoColor?) {
-        if (animationBusy) return
+        if (animationBusy) {
+            deferRemote { applyRemotePlay(seat, cardIndex, color) }
+            return
+        }
         val e = engine ?: return
         if (!mpMode || e.phase != RoundPhase.PLAYING || e.currentSeat != seat) return
         val before = e.events.size
@@ -478,7 +493,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     }
 
     override fun applyRemoteDraw(seat: Int) {
-        if (animationBusy) return
+        if (animationBusy) {
+            deferRemote { applyRemoteDraw(seat) }
+            return
+        }
         val e = engine ?: return
         if (!mpMode || e.currentSeat != seat) return
         val before = e.events.size
@@ -486,7 +504,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     }
 
     override fun applyRemotePass(seat: Int) {
-        if (animationBusy) return
+        if (animationBusy) {
+            deferRemote { applyRemotePass(seat) }
+            return
+        }
         val e = engine ?: return
         if (!mpMode) return
         val before = e.events.size
@@ -517,7 +538,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     }
 
     override fun applyRemoteChallenge(seat: Int, accept: Boolean) {
-        if (animationBusy) return
+        if (animationBusy) {
+            // 挑战应答丢弃会让客人锁死到 18 秒超时，必须等动画播完重放。
+            deferRemote { applyRemoteChallenge(seat, accept) }
+            return
+        }
         val e = engine ?: return
         if (!mpMode) return
         if (e.challenge?.targetSeat != seat) return

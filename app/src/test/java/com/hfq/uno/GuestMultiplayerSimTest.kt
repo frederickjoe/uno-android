@@ -138,6 +138,13 @@ class GuestMultiplayerSimTest {
             compose()
         }
 
+        /** 客人端 respondChallenge 的本地部分：收起挑战按钮 + 乐观锁住操作。 */
+        fun respondChallengeLocally() {
+            baseUi = baseUi.copy(challenge = null)
+            animating = true
+            compose()
+        }
+
         private fun compose() {
             ui = renderGuestDisplay(
                 base = baseUi,
@@ -236,6 +243,38 @@ class GuestMultiplayerSimTest {
         assertTrue(sim.ui.myHand.isEmpty())
         assertEquals(0, sim.countOf(guest))
         assertFalse(sim.ui.roundOver)
+    }
+
+    @Test
+    fun challengeFailPenaltyDrawsAnimateOnGuest() {
+        val e = UnoEngine(UnoConfig(playerCount = 4), seed = 9L)
+        e.startRound()
+        val guest = 1
+        // 房主端：+4 打向客人，进入挑战待决（sourceHadMatchingColor=false → 挑战失败）。
+        assertTrue(e.debugForceDrawFourChallenge(targetSeat = guest, sourceHadMatchingColor = false))
+        val sim = GuestSim(e, guest)
+        sim.onState()
+        assertEquals(guest, sim.ui.challenge?.targetSeat)
+
+        // 客人点「挑战」：本地收起按钮并乐观锁住，等房主结算快照。
+        sim.respondChallengeLocally()
+        assertEquals(null, sim.ui.challenge)
+
+        // 房主结算：挑战失败 → 目标抽 4+2=6 张，回合给下家。
+        val handBefore = e.players[guest].cardCount
+        assertTrue(e.respondChallenge(guest, challengeIt = true).ok)
+        assertEquals(handBefore + 6, e.players[guest].cardCount)
+        sim.onState()
+        // 摸牌动画期间：显示张数先停在摸牌前，逐张落地后补齐，乐观锁随动画播完解除。
+        assertEquals(handBefore, sim.countOf(guest))
+        assertFalse(sim.ui.needsMyUnoCall)
+        sim.drainAll()
+        assertEquals(handBefore + 6, sim.countOf(guest))
+        assertEquals(handBefore + 6, sim.ui.myHand.size)
+        assertFalse(sim.ui.animating)
+        assertFalse(sim.ui.roundOver)
+        // 回合已经移到下家，客人解锁后可以正常等待自己的回合。
+        assertEquals(e.nextSeat(guest), sim.ui.currentSeat)
     }
 
     @Test
