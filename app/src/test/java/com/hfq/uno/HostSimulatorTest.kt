@@ -74,8 +74,14 @@ class HostSimulatorTest {
     @Test
     fun runSimulatedHost() {
         Assume.assumeTrue("手动联调：设 UNO_HOST_SIM=1 再跑", System.getenv("UNO_HOST_SIM") == "1")
+        val modeName = if (System.getenv("UNO_HOST_MODE").equals("NO_MERCY", ignoreCase = true)) {
+            "NO_MERCY"
+        } else {
+            "CLASSIC"
+        }
+        val mode = if (modeName == "NO_MERCY") GameMode.NO_MERCY else GameMode.CLASSIC
         logFile.writeText("")
-        log("=== host simulator start (production GameViewModel as host) ===")
+        log("=== host simulator start (production GameViewModel as host, mode=$modeName) ===")
 
         // 单测里没有资源，机器人名字用占位文案。
         TextStore.current = object : Texts {
@@ -176,7 +182,7 @@ class HostSimulatorTest {
                     .put("startingHand", 7)
                     .put("difficulty", "NORMAL")
                     .put("turnSeconds", 10)
-                    .put("mode", "CLASSIC"),
+                    .put("mode", modeName),
                 playersJson,
             ),
         )
@@ -186,14 +192,14 @@ class HostSimulatorTest {
             startingHand = 7,
             difficulty = Difficulty.NORMAL,
             turnSeconds = 10,
-            mode = GameMode.CLASSIC,
+            mode = mode,
         )
         val humans = listOf(
             RemoteHuman(seat = guestSeat, name = guestName.get(), avatar = "🙂", connectionSeat = guestSeat),
         )
         // 整个真房主在串行线程上开局，之后测试线程只负责等。
         runBlocking { withContext(hostScope.coroutineContext) { vm.startMpGame(config, humans) } }
-        log("-> start (classic, 4 players, seat$guestSeat = real guest, host seat = bot)")
+        log("-> start ($modeName, 4 players, seat$guestSeat = real guest, host seat = bot)")
 
         val startedAt = System.currentTimeMillis()
         val maxMs = 20L * 60L * 1000L
