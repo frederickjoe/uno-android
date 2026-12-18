@@ -79,10 +79,11 @@ data class GameUi(
     val roundOver: Boolean = false,
     val winnerSeat: Int = -1,
     val rawEvents: List<UnoEvent> = emptyList(),
+    /** 引擎历史事件总数；增量取 [rawEvents] 尾部新增事件用。 */
+    val eventTotal: Int = 0,
     val log: List<String> = emptyList(),
     val multiplayer: Boolean = false,
     val guest: Boolean = false,
-    val busy: Boolean = false,
     val animating: Boolean = false,
     /** 同时播放的飞行波次；0 传牌时所有玩家的迷你手牌一起飞。 */
     val flights: List<CardFlightUi> = emptyList(),
@@ -264,6 +265,7 @@ fun gameUiFromSnapshot(
         roundOver = phase == RoundPhase.ROUND_OVER,
         winnerSeat = obj.optInt("winnerSeat", -1),
         rawEvents = events,
+        eventTotal = obj.optInt("eventTotal", events.size),
         myUnoRequired = myUnoRequired,
         multiplayer = multiplayer,
         guest = guest,

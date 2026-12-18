@@ -1,0 +1,343 @@
+package com.hfq.uno.ui
+
+import com.hfq.uno.engine.UnoCard
+import com.hfq.uno.engine.UnoEvent
+
+/**
+ * 房主（单机）和客人共用的牌桌显示合成：
+ *
+ * - [base] 永远是最新一份快照（引擎权威最终态）；
+ * - 引擎动作产生的事件按 `eventTotal` 增量重放出飞牌队列；
+ * - [ui] 是「base + 动画进度投影」的结果：摸牌逐张落地、换牌起飞前/飞行中/落地、
+ *   自己摸到的牌逐张露出、回洗跳变、终局面板等动画播完再出现。
+ *
+ * 这样 host 不再在最终状态上二次做 `applyVisual*` 增量修改，guest 也不再用另一套
+ * 规则模拟同样的过程。
+ */
+class TableDisplay(var mySeat: Int = 0) {
+    var base: GameUi = GameUi()
+        private set
+    var ui: GameUi = GameUi()
+        private set
+
+    private val queue = ArrayDeque<CardFlightUi>()
+    private val pendingLands = mutableMapOf<Int, Int>()
+    private val pendingMyDraws = mutableListOf<UnoCard>()
+    // 尚未落地的换牌（含正在飞的那一波）：用于显示换牌前张数/手牌并处理源座位清空。
+    private val pendingSwaps = mutableListOf<CardFlightUi>()
+    private var heldMyHand: List<UnoCard>? = null
+    // 摸牌动画期间的临时显示：牌堆数字随着起飞逐张减少，迷你手牌等落地才逐个增加。
+    private var visualDeckCount: Int? = null
+    private var currentFlights: List<CardFlightUi> = emptyList()
+    private var seenRound = -1
+    private var seenEventTotal = 0
+    private var flightIdSeq = 0L
+
+    fun isSameRound(round: Int): Boolean = round == seenRound
+
+    fun hasQueuedFlights(): Boolean = queue.isNotEmpty()
+
+    fun queuedFlightCount(): Int = queue.size
+
+    /** 清空全部动画与快照进度；新开一局/离开牌桌时调用。 */
+    fun reset(initial: GameUi = GameUi(), seat: Int = mySeat) {
+        mySeat = seat
+        queue.clear()
+        pendingLands.clear()
+        pendingMyDraws.clear()
+        pendingSwaps.clear()
+        heldMyHand = null
+        visualDeckCount = null
+        currentFlights = emptyList()
+        seenRound = -1
+        seenEventTotal = 0
+        base = initial
+        ui = initial
+    }
+
+    /** 摄取一份新快照：更新权威基线、把增量事件转成飞牌入队，但不立即渲染。 */
+    fun ingest(parsed: GameUi): SnapshotDelta {
+        val firstSnapshot = seenRound < 0
+        val sameRound = parsed.roundNumber == seenRound
+        val total = maxOf(parsed.eventTotal, parsed.rawEvents.size)
+        val newCount = if (sameRound) (total - seenEventTotal).coerceAtLeast(0) else total
+        val newEvents = parsed.rawEvents.takeLast(newCount.coerceAtMost(parsed.rawEvents.size))
+        if (!sameRound) {
+            // 新一局不重播上一局没播完的动画，避免牌数和牌堆显示错位。
+            queue.clear()
+            pendingLands.clear()
+            pendingMyDraws.clear()
+            pendingSwaps.clear()
+            heldMyHand = null
+            visualDeckCount = null
+            currentFlights = emptyList()
+        }
+
+        val previousDeck = ui.drawPileCount
+        val previousBaseHand = base.myHand
+        val previousDisplayedHand = ui.myHand
+        val flights = flightsFromEvents(newEvents) { ++flightIdSeq }
+        val drawFlights = flights.filter { it.kind == FlightKind.DRAW }
+        if (drawFlights.isNotEmpty() && visualDeckCount == null) {
+            // 快照给的是摸完后的牌堆数，这里先回到起飞前的数字，再逐张往下减。
+            visualDeckCount = if (sameRound) {
+                previousDeck
+            } else {
+                parsed.drawPileCount + drawFlights.size
+            }
+        }
+        drawFlights.forEach { flight ->
+            pendingLands[flight.seat] = (pendingLands[flight.seat] ?: 0) + 1
+        }
+
+        val swapFlights = flights.filter { it.kind == FlightKind.SWAP }
+        pendingSwaps.addAll(swapFlights)
+        val myPlayer = parsed.players.firstOrNull { it.seat == mySeat }
+        val mySwapAdded = swapFlights.any { it.seat == mySeat || it.toSeat == mySeat }
+        if (sameRound && mySwapAdded && heldMyHand == null && myPlayer?.out != true) {
+            // 换牌落地前保留自己的旧手牌，避免 0 牌还在飞时手牌已经换完。
+            // 同一份快照里打出的牌（例如触发 0 传牌的那张 0）已经在起飞瞬间移出手牌。
+            val held = previousDisplayedHand.toMutableList()
+            newEvents.forEach { event ->
+                if (event is UnoEvent.Played && event.seat == mySeat) {
+                    val index = event.cardIndex
+                    if (index in held.indices && held[index] == event.card) {
+                        held.removeAt(index)
+                    } else if (index < 0) {
+                        val at = held.lastIndexOf(event.card)
+                        if (at >= 0) held.removeAt(at)
+                    }
+                }
+            }
+            heldMyHand = held
+        }
+
+        // No Mercy 摸到 25 张被淘汰时，快照里的 hand 已经清空（扣进了 setAsidePile），
+        // 本人视角的 outHand 带着被扣下的整手牌；摸牌动画期间用它当大手牌基线，
+        // 否则大手牌会一直停在摸牌前，等动画播完又突然清空。
+        val ownDrawPending = drawFlights.any { it.seat == mySeat } ||
+            pendingMyDraws.isNotEmpty() ||
+            currentFlights.any { it.kind == FlightKind.DRAW && it.seat == mySeat } ||
+            queue.any { it.kind == FlightKind.DRAW && it.seat == mySeat }
+        val animationHand = displayAnimationHand(parsed, mySeat, ownDrawPending)
+        val newMyDrawCount = drawFlights.count { it.seat == mySeat }
+        if (sameRound && newMyDrawCount > 0) {
+            if (mySwapAdded) {
+                // 同一份快照既有自己的换牌又有自己的摸牌：换来的手牌和旧手牌没有
+                // 公共前缀，直接取最终手牌尾部新增的张数，别把换来的整手牌误藏。
+                pendingMyDraws += animationHand.takeLast(newMyDrawCount)
+            } else {
+                hideNewDraws(previousBaseHand, pendingMyDraws, animationHand)
+            }
+        }
+
+        seenRound = parsed.roundNumber
+        seenEventTotal = total
+        base = parsed.copy(myHand = animationHand)
+        queue.addAll(flights)
+        return SnapshotDelta(
+            sameRound = sameRound,
+            firstSnapshot = firstSnapshot,
+            newEvents = newEvents,
+            flights = flights,
+        )
+    }
+
+    /** 在 ingest 之后补上 VM 持有的日志/特效/toast 等装饰字段。 */
+    fun updateBase(transform: (GameUi) -> GameUi) {
+        base = transform(base)
+    }
+
+    fun render(animating: Boolean, toast: String? = base.toast) {
+        ui = renderTableDisplay(
+            base = base,
+            pendingLands = pendingLands,
+            pendingMyDraws = pendingMyDraws,
+            pendingSwaps = pendingSwaps,
+            heldMyHand = heldMyHand,
+            visualDeckCount = visualDeckCount,
+            currentFlights = currentFlights,
+            queueEmpty = queue.isEmpty(),
+            animating = animating,
+            toast = toast,
+        )
+    }
+
+    /** 取出下一波动画：连续的换牌合成一波同时飞；出牌/摸牌各自一波。 */
+    fun nextWave(): List<CardFlightUi> {
+        if (queue.isEmpty()) return emptyList()
+        val wave = mutableListOf(queue.removeFirst())
+        if (wave[0].kind == FlightKind.SWAP) {
+            while (queue.isNotEmpty() && queue.first().kind == FlightKind.SWAP) {
+                wave += queue.removeFirst()
+            }
+        }
+        return wave
+    }
+
+    /** 一波牌起飞时的显示状态：牌堆先减 1；显示到 0 还有牌飞说明中途回洗。 */
+    fun onWaveStart(wave: List<CardFlightUi>) {
+        currentFlights = wave
+        if (wave.any { it.kind == FlightKind.DRAW }) {
+            val drawsAfter = queue.count { it.kind == FlightKind.DRAW }
+            visualDeckCount = nextDeckCount(
+                current = visualDeckCount ?: base.drawPileCount,
+                finalDeck = base.drawPileCount,
+                drawsAfter = drawsAfter,
+            )
+        }
+    }
+
+    /** 一波落地：迷你手牌/大手牌逐张补齐，换牌落地切到最终手牌。 */
+    fun landWave(wave: List<CardFlightUi>) {
+        val ids = wave.map { it.id }.toSet()
+        pendingSwaps.removeAll { it.id in ids }
+        if (wave.any { it.kind == FlightKind.SWAP && (it.seat == mySeat || it.toSeat == mySeat) }) {
+            heldMyHand = null
+        }
+        wave.forEach { flight ->
+            if (flight.kind == FlightKind.DRAW) {
+                val left = (pendingLands[flight.seat] ?: 0) - 1
+                if (left > 0) pendingLands[flight.seat] = left else pendingLands.remove(flight.seat)
+                if (flight.seat == mySeat && pendingMyDraws.isNotEmpty()) {
+                    pendingMyDraws.removeAt(0)
+                }
+            }
+        }
+        currentFlights = emptyList()
+    }
+
+    /** 队列全部播完后的收尾：清掉投影临时态，淘汰玩家的大手牌收走。 */
+    fun finishPlayback() {
+        currentFlights = emptyList()
+        pendingLands.clear()
+        pendingMyDraws.clear()
+        pendingSwaps.clear()
+        heldMyHand = null
+        visualDeckCount = null
+        if (base.players.firstOrNull { it.seat == mySeat }?.out == true) {
+            base = base.copy(myHand = emptyList())
+        }
+    }
+}
+
+data class SnapshotDelta(
+    val sameRound: Boolean,
+    val firstSnapshot: Boolean,
+    val newEvents: List<UnoEvent>,
+    val flights: List<CardFlightUi>,
+)
+
+/**
+ * 摸牌动画期间自己被淘汰（No Mercy 25 张）时，快照里的 hand 已清空、
+ * 只有本人视角带 outHand：大手牌以 outHand 为基线逐张补，否则用快照手牌。
+ */
+fun displayAnimationHand(parsed: GameUi, mySeat: Int, ownDrawPending: Boolean): List<UnoCard> {
+    val ownOut = parsed.players.firstOrNull { it.seat == mySeat }?.out == true
+    return if (ownOut && ownDrawPending && parsed.outHand.isNotEmpty()) parsed.outHand else parsed.myHand
+}
+
+/** 只藏起自己这次新摸到的牌；已经显示的和已经在等待队列里的都不重复藏。 */
+fun hideNewDraws(
+    previousBaseHand: List<UnoCard>,
+    hidden: MutableList<UnoCard>,
+    animationHand: List<UnoCard>,
+) {
+    val known = previousBaseHand.toMutableList()
+    animationHand.forEach { card ->
+        val at = known.indexOf(card)
+        if (at >= 0) known.removeAt(at) else hidden += card
+    }
+}
+
+/**
+ * 从最终手牌里藏起还没落地的摸牌。引擎把摸到的牌追加在手牌末尾，
+ * 所以从末尾往前移除同值牌，重复牌也不会把旧牌顺序打乱。
+ */
+fun hidePendingDraws(hand: List<UnoCard>, hidden: List<UnoCard>): List<UnoCard> {
+    if (hidden.isEmpty()) return hand
+    val result = hand.toMutableList()
+    for (i in hidden.indices.reversed()) {
+        val at = result.lastIndexOf(hidden[i])
+        if (at >= 0) result.removeAt(at)
+    }
+    return result
+}
+
+/**
+ * 被积压的飞牌越多，每波播得越快，保证客人端的动画总能追上牌桌节奏。
+ * 否则队列只增不减（牌桌动作节奏略快于动画时长）：座位张数被 pendingLands
+ * 扣成 0、animating 永远为 true、轮到客人时积压还没播完，超时代打又产生
+ * 新飞牌，客人端就永远卡住。返回播放时长倍率（越小越快）。
+ */
+fun guestFlightPace(backlog: Int): Float = when {
+    backlog <= 2 -> 1f
+    backlog <= 5 -> 0.55f
+    backlog <= 9 -> 0.3f
+    else -> 0.14f
+}
+
+/**
+ * 牌桌渲染投影：在最新快照 base 上叠加动画进度。
+ * 中央 UNO 按钮读的 myUnoRequired 来自快照原始状态，这里绝不能用调整后的
+ * cardCount 反推按钮显隐——被抢喊/罚抽后显示张数经过 1 时按钮会闪现甚至卡住。
+ */
+fun renderTableDisplay(
+    base: GameUi,
+    pendingLands: Map<Int, Int>,
+    pendingMyDraws: List<UnoCard>,
+    pendingSwaps: List<CardFlightUi>,
+    heldMyHand: List<UnoCard>?,
+    visualDeckCount: Int?,
+    currentFlights: List<CardFlightUi>,
+    queueEmpty: Boolean,
+    animating: Boolean,
+    toast: String?,
+): GameUi {
+    // 正在飞的换牌：源座位迷你手牌清空（空槽由 CardCountStack 保留高度）。
+    val swapHiddenSeats = currentFlights
+        .filter { it.kind == FlightKind.SWAP }
+        .map { it.seat }
+        .toSet()
+    // 还没落地的换牌：起飞前先显示这次要传出的旧张数；落地后移除，
+    // 露出的才是快照里的最终张数。
+    val pendingSwapCounts = LinkedHashMap<Int, Int>()
+    pendingSwaps.forEach { flight ->
+        if (flight.kind == FlightKind.SWAP && flight.seat !in pendingSwapCounts) {
+            pendingSwapCounts[flight.seat] = flight.count
+        }
+    }
+    var players = base.players
+    if (pendingLands.isNotEmpty() || swapHiddenSeats.isNotEmpty() || pendingSwapCounts.isNotEmpty()) {
+        players = base.players.map { p ->
+            when {
+                p.seat in swapHiddenSeats -> p.copy(cardCount = 0)
+                p.seat in pendingSwapCounts -> p.copy(cardCount = pendingSwapCounts.getValue(p.seat))
+                else -> {
+                    val pending = pendingLands[p.seat] ?: 0
+                    if (pending > 0) {
+                        p.copy(cardCount = (p.cardCount - pending).coerceAtLeast(0))
+                    } else {
+                        p
+                    }
+                }
+            }
+        }
+    }
+    val hand = when {
+        heldMyHand != null -> heldMyHand
+        pendingMyDraws.isNotEmpty() -> hidePendingDraws(base.myHand, pendingMyDraws)
+        else -> base.myHand
+    }
+    return base.copy(
+        myHand = hand,
+        players = players,
+        drawPileCount = visualDeckCount ?: base.drawPileCount,
+        // 回合结束时（最后一人被淘汰/有人打空手牌）快照里的 roundOver 立即为真，
+        // 但摸牌/出牌/换牌动画还在排队：面板等动画播完再出现，否则全屏结算会盖住收尾动画。
+        roundOver = base.roundOver && queueEmpty && currentFlights.isEmpty(),
+        toast = toast,
+        animating = animating,
+        flights = currentFlights,
+    )
+}

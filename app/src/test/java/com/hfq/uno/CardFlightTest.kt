@@ -8,8 +8,8 @@ import com.hfq.uno.ui.CardFlightTiming
 import com.hfq.uno.ui.FlightKind
 import com.hfq.uno.ui.flightWaves
 import com.hfq.uno.ui.flightsFromEvents
+import com.hfq.uno.ui.hidePendingDraws
 import com.hfq.uno.ui.nextDeckCount
-import com.hfq.uno.ui.pendingDrawCards
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -166,20 +166,22 @@ class CardFlightTest {
     }
 
     @Test
-    fun pendingDrawCardsKeepsEngineOrderWithDuplicates() {
+    fun hidePendingDrawsKeepsOrderWithDuplicates() {
         val red5 = UnoCard(UnoColor.RED, UnoType.NUMBER, 5)
         val blue5 = UnoCard(UnoColor.BLUE, UnoType.NUMBER, 5)
         val green7 = UnoCard(UnoColor.GREEN, UnoType.NUMBER, 7)
-        // 手里已有红5，又摸到 蓝5、红5：待补队列必须按引擎顺序 [蓝5, 红5]，
-        // 不能被旧红5顶数变成 [红5, 蓝5]（动画期顺序会和最终顺序对不上）。
-        val engineHand = listOf(red5, blue5, red5)
-        assertEquals(listOf(blue5, red5), pendingDrawCards(engineHand, listOf(red5)))
-        // 逐张落地后逐张消耗。
-        assertEquals(listOf(red5), pendingDrawCards(engineHand, listOf(red5, blue5)))
-        assertEquals(emptyList<UnoCard>(), pendingDrawCards(engineHand, listOf(red5, blue5, red5)))
-        // 旧手牌有多张同值牌时也要按序对掉。
-        assertEquals(listOf(blue5), pendingDrawCards(listOf(red5, red5, blue5), listOf(red5, red5)))
-        // 界面上有引擎里已经不存在的牌（换牌中途等）不影响对齐。
-        assertEquals(listOf(blue5), pendingDrawCards(listOf(red5, blue5), listOf(green7, red5)))
+        // 手里已有 [红5, 蓝5]，又摸到红5：最终手牌 [红5, 蓝5, 红5]，
+        // 动画期间藏起新摸的那张必须从尾部移除，显示顺序仍是 [红5, 蓝5]。
+        val hand = listOf(red5, blue5, red5)
+        assertEquals(listOf(red5, blue5), hidePendingDraws(hand, listOf(red5)))
+        // 连续摸多张按逆序从尾部移除同值牌，恢复出摸牌前的旧手牌。
+        assertEquals(
+            listOf(red5, blue5),
+            hidePendingDraws(listOf(red5, blue5, blue5, red5), listOf(blue5, red5)),
+        )
+        // 落地后逐张恢复，最终与引擎顺序一致。
+        assertEquals(listOf(red5, blue5, red5), hidePendingDraws(hand, emptyList()))
+        // 界面上藏着引擎里已经不存在的牌（例如刚摸到就被打出）时忽略，不影响其他牌。
+        assertEquals(listOf(blue5), hidePendingDraws(listOf(blue5), listOf(green7)))
     }
 }

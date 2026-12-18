@@ -6,16 +6,10 @@ import com.hfq.uno.engine.UnoCard
 import com.hfq.uno.engine.UnoConfig
 import com.hfq.uno.engine.UnoEngine
 import com.hfq.uno.engine.UnoType
-import com.hfq.uno.ui.CardFlightUi
-import com.hfq.uno.ui.FlightKind
 import com.hfq.uno.ui.GameUi
-import com.hfq.uno.ui.flightsFromEvents
+import com.hfq.uno.ui.TableDisplay
 import com.hfq.uno.ui.gameUiFromSnapshot
-import com.hfq.uno.ui.guestAnimationHand
 import com.hfq.uno.ui.guestFlightPace
-import com.hfq.uno.ui.hideNewGuestDraws
-import com.hfq.uno.ui.nextDeckCount
-import com.hfq.uno.ui.renderGuestDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,141 +17,50 @@ import org.junit.Test
 
 /**
  * 模拟联机环境：真引擎当房主权威端，按座位下发脱敏快照，
- * 客人端用线上映射（gameUiFromSnapshot）和线上显示规则（ui/GuestDisplay.kt）
+ * 客人端用线上映射（gameUiFromSnapshot）和线上显示合成（TableDisplay）
  * 逐帧推进动画。动画编排复刻 GuestViewModel 的协程循环，显示规则全部走生产代码。
  */
 class GuestMultiplayerSimTest {
 
-    /** 极简客人端模拟：状态字段与 GuestViewModel 一一对应，动画按波推进。 */
+    /** 极简客人端模拟：直接复用生产 TableDisplay，按波推进动画。 */
     private class GuestSim(private val engine: UnoEngine, private val mySeat: Int) {
-        var baseUi: GameUi = GameUi()
-            private set
-        var ui: GameUi = GameUi()
-            private set
-        private val pendingLands = mutableMapOf<Int, Int>()
-        private val pendingMyDraws = mutableListOf<UnoCard>()
-        private var swapHiddenSeats = emptySet<Int>()
-        private var visualDeckCount: Int? = null
-        private val flightQueue = ArrayDeque<CardFlightUi>()
-        private var currentFlights: List<CardFlightUi> = emptyList()
+        private val display = TableDisplay(mySeat)
+        val baseUi: GameUi get() = display.base
+        val ui: GameUi get() = display.ui
         private var animating = false
-        private var seenRound = -1
-        private var seenEventTotal = 0
-        private var flightIdSeq = 0L
 
         /** 房主 refresh() 广播：客人收到自己视角的脱敏快照。 */
         fun onState() {
             val obj = engine.snapshot(mySeat)
             val parsed = gameUiFromSnapshot(obj, mySeat, multiplayer = true, guest = true)
-            val sameRound = parsed.roundNumber == seenRound
-            val total = obj.optInt("eventTotal", parsed.rawEvents.size)
-            val newCount = if (sameRound) {
-                (total - seenEventTotal).coerceAtLeast(0)
-            } else {
-                total
-            }
-            val newEvents = parsed.rawEvents.takeLast(newCount.coerceAtMost(parsed.rawEvents.size))
-            seenRound = parsed.roundNumber
-            seenEventTotal = total
-            if (!sameRound) {
-                // 新一局不重播上一局没播完的动画。
-                flightQueue.clear()
-                visualDeckCount = null
-                pendingLands.clear()
-                pendingMyDraws.clear()
-            }
-            val flights = flightsFromEvents(newEvents) { ++flightIdSeq }
-            val drawFlights = flights.filter { it.kind == FlightKind.DRAW }
-            if (drawFlights.isNotEmpty() && visualDeckCount == null) {
-                visualDeckCount = if (sameRound) {
-                    ui.drawPileCount
-                } else {
-                    parsed.drawPileCount + drawFlights.size
-                }
-            }
-            drawFlights.forEach { flight ->
-                pendingLands[flight.seat] = (pendingLands[flight.seat] ?: 0) + 1
-            }
-            val ownDrawPending = drawFlights.any { it.seat == mySeat } ||
-                pendingMyDraws.isNotEmpty() ||
-                flightQueue.any { it.kind == FlightKind.DRAW && it.seat == mySeat }
-            val animationHand = guestAnimationHand(parsed, mySeat, ownDrawPending)
-            if (sameRound && drawFlights.any { it.seat == mySeat }) {
-                hideNewGuestDraws(ui.myHand, pendingMyDraws, animationHand)
-            }
-            flightQueue.addAll(flights)
-            if (flightQueue.isEmpty() && currentFlights.isEmpty()) animating = false
-            baseUi = parsed.copy(myHand = animationHand)
-            compose()
+            display.ingest(parsed)
+            if (!display.hasQueuedFlights()) animating = false
+            display.render(animating, null)
         }
 
         /** 播一波飞牌（摸牌/出牌一张一波）：先起飞帧，再落地帧。 */
         fun advance() {
-            val wave = mutableListOf(flightQueue.removeFirst())
-            if (wave[0].kind == FlightKind.SWAP) {
-                while (flightQueue.isNotEmpty() && flightQueue.first().kind == FlightKind.SWAP) {
-                    wave += flightQueue.removeFirst()
-                }
-            }
-            currentFlights = wave
-            swapHiddenSeats = wave.filter { it.kind == FlightKind.SWAP }.map { it.seat }.toSet()
-            if (wave.any { it.kind == FlightKind.DRAW }) {
-                // 牌从牌堆起飞，数字先减 1；显示到 0 还有牌飞说明洗过牌，跳到新牌堆数。
-                val drawsAfter = flightQueue.count { it.kind == FlightKind.DRAW }
-                visualDeckCount = nextDeckCount(
-                    current = visualDeckCount ?: baseUi.drawPileCount,
-                    finalDeck = baseUi.drawPileCount,
-                    drawsAfter = drawsAfter,
-                )
-            }
+            val wave = display.nextWave()
+            display.onWaveStart(wave)
             animating = true
-            compose()
-            val draws = wave.filter { it.kind == FlightKind.DRAW }
-            draws.forEach { flight ->
-                val pending = pendingLands[flight.seat] ?: 0
-                if (pending > 0) pendingLands[flight.seat] = pending - 1
-                if (flight.seat == mySeat && pendingMyDraws.isNotEmpty()) {
-                    pendingMyDraws.removeAt(0)
-                }
-            }
-            if (draws.isNotEmpty()) compose()
+            display.render(true, null)
+            display.landWave(wave)
+            display.render(true, null)
         }
 
         /** 把队列播空并做收尾（对应 startFlightJob 循环退出后的清理）。 */
         fun drainAll() {
-            while (flightQueue.isNotEmpty()) advance()
-            swapHiddenSeats = emptySet()
-            currentFlights = emptyList()
+            while (display.hasQueuedFlights()) advance()
             animating = false
-            visualDeckCount = null
-            pendingLands.clear()
-            pendingMyDraws.clear()
-            // 被淘汰玩家的大手牌只在逐张摸牌动画期间保留，播完后恢复为空。
-            if (baseUi.players.firstOrNull { it.seat == mySeat }?.out == true) {
-                baseUi = baseUi.copy(myHand = emptyList())
-            }
-            compose()
+            display.finishPlayback()
+            display.render(false, null)
         }
 
         /** 客人端 respondChallenge 的本地部分：收起挑战按钮 + 乐观锁住操作。 */
         fun respondChallengeLocally() {
-            baseUi = baseUi.copy(challenge = null)
+            display.updateBase { it.copy(challenge = null) }
             animating = true
-            compose()
-        }
-
-        private fun compose() {
-            ui = renderGuestDisplay(
-                base = baseUi,
-                pendingLands = pendingLands,
-                swapHiddenSeats = swapHiddenSeats,
-                pendingMyDraws = pendingMyDraws,
-                visualDeckCount = visualDeckCount,
-                currentFlights = currentFlights,
-                queueEmpty = flightQueue.isEmpty(),
-                animating = animating,
-                toast = null,
-            )
+            display.render(true, null)
         }
 
         fun countOf(seat: Int): Int = ui.players.first { it.seat == seat }.cardCount

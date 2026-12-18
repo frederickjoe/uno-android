@@ -1,0 +1,330 @@
+package com.hfq.uno
+
+import com.hfq.uno.engine.GameMode
+import com.hfq.uno.engine.UnoCard
+import com.hfq.uno.engine.UnoColor
+import com.hfq.uno.engine.UnoConfig
+import com.hfq.uno.engine.UnoEngine
+import com.hfq.uno.engine.UnoType
+import com.hfq.uno.ui.FlightKind
+import com.hfq.uno.ui.TableDisplay
+import com.hfq.uno.ui.gameUiFromSnapshot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 房主/客人共享的显示投影单测：快照永远是最终态，动画期间张数/手牌/牌堆/换牌
+ * 都由 TableDisplay 按队列进度投影，不再在最终态上二次增量修改。
+ */
+class TableDisplayTest {
+    private fun snapshotUi(e: UnoEngine, seat: Int = 0) =
+        gameUiFromSnapshot(e.snapshot(seat), seat, multiplayer = true, guest = false)
+
+    @Test
+    fun playProjectionRemovesCardOnceAndKeepsPreviousTopDuringFlight() {
+        val e = UnoEngine(UnoConfig(playerCount = 4), seed = 1L)
+        e.startRound()
+        val played = UnoCard(e.currentColor, UnoType.NUMBER, 9)
+        val kept = UnoCard(UnoColor.BLUE, UnoType.NUMBER, 8)
+        e.players[0].hand.clear()
+        e.players[0].hand += played
+        e.players[0].hand += kept
+        val display = TableDisplay(0)
+        display.ingest(snapshotUi(e))
+        display.render(false)
+        val oldTop = display.ui.topCard
+        assertEquals(2, display.ui.myHand.size)
+        assertEquals(2, display.ui.players.first { it.seat == 0 }.cardCount)
+
+        assertTrue(e.playCard(0, 0).ok)
+        val parsed = snapshotUi(e)
+        val delta = display.ingest(parsed)
+        assertEquals(1, delta.flights.count { it.kind == FlightKind.PLAY })
+        // B2/重复快照同一 eventTotal 不会重复造飞牌。
+        assertEquals(0, display.ingest(parsed).flights.size)
+        assertEquals(1, display.queuedFlightCount())
+        display.render(false)
+        // 快照已经是最终态：出牌只移除一次，不能像旧 applyVisualPlay 那样再扣一次。
+        assertEquals(listOf(kept), display.ui.myHand)
+        assertEquals(1, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertEquals(oldTop, display.ui.previousTopCard)
+        assertEquals(played, display.ui.topCard)
+
+        val wave = display.nextWave()
+        assertEquals(FlightKind.PLAY, wave.single().kind)
+        display.onWaveStart(wave)
+        display.render(true)
+        assertTrue(display.ui.animating)
+        assertEquals(1, display.ui.myHand.size)
+        assertEquals(1, display.ui.players.first { it.seat == 0 }.cardCount)
+        display.landWave(wave)
+        display.render(true)
+        assertTrue(display.ui.flights.isEmpty())
+        display.finishPlayback()
+        display.render(false)
+        assertFalse(display.ui.animating)
+        assertEquals(listOf(kept), display.ui.myHand)
+    }
+
+    @Test
+    fun drawProjectionPreservesDuplicateCardOrderAndDeckCount() {
+        val e = UnoEngine(UnoConfig(playerCount = 4), seed = 2L)
+        e.startRound()
+        val red5 = UnoCard(UnoColor.RED, UnoType.NUMBER, 5)
+        val blue5 = UnoCard(UnoColor.BLUE, UnoType.NUMBER, 5)
+        e.players[0].hand.clear()
+        e.players[0].hand += red5
+        e.players[0].hand += blue5
+        e.drawPile.clear()
+        e.drawPile += red5
+        val display = TableDisplay(0)
+        display.ingest(snapshotUi(e))
+        display.render(false)
+        assertEquals(listOf(red5, blue5), display.ui.myHand)
+        assertEquals(1, display.ui.drawPileCount)
+
+        assertTrue(e.drawCard(0).ok)
+        val parsed = snapshotUi(e)
+        val delta = display.ingest(parsed)
+        assertEquals(1, delta.flights.count { it.kind == FlightKind.DRAW })
+        display.render(false)
+        // 摸到的是红5，手牌里已有一张红5：动画期间必须保持旧顺序 [红5, 蓝5]。
+        assertEquals(listOf(red5, blue5), display.ui.myHand)
+        assertEquals(2, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertEquals(1, display.ui.drawPileCount)
+
+        val wave = display.nextWave()
+        display.onWaveStart(wave)
+        display.render(true)
+        assertEquals(0, display.ui.drawPileCount)
+        assertEquals(2, display.ui.players.first { it.seat == 0 }.cardCount)
+        display.landWave(wave)
+        display.render(true)
+        assertEquals(listOf(red5, blue5, red5), display.ui.myHand)
+        assertEquals(3, display.ui.players.first { it.seat == 0 }.cardCount)
+        display.finishPlayback()
+        display.render(false)
+        assertEquals(0, display.ui.drawPileCount)
+        assertEquals(listOf(red5, blue5, red5), display.ui.myHand)
+    }
+
+    @Test
+    fun hostSelfEliminationUsesOutHandForAnimationThenClearsIt() {
+        val e = UnoEngine(UnoConfig(playerCount = 4, mode = GameMode.NO_MERCY), seed = 13L)
+        e.startRound()
+        e.debugFillHand(0, 23)
+        e.debugForcePenalty(0, 10)
+        val display = TableDisplay(0)
+        display.ingest(snapshotUi(e))
+        display.render(false)
+        assertEquals(23, display.ui.myHand.size)
+        assertEquals(23, display.ui.players.first { it.seat == 0 }.cardCount)
+
+        assertTrue(e.drawCard(0).ok)
+        assertTrue(e.players[0].out)
+        assertEquals(25, e.players[0].outHand.size)
+        val delta = display.ingest(snapshotUi(e))
+        assertEquals(2, delta.flights.count { it.kind == FlightKind.DRAW })
+        display.render(false)
+        assertFalse(display.ui.roundOver)
+        assertEquals(23, display.ui.myHand.size)
+        assertEquals(0, display.ui.players.first { it.seat == 0 }.cardCount)
+
+        val first = display.nextWave()
+        display.onWaveStart(first)
+        display.render(true)
+        display.landWave(first)
+        display.render(true)
+        assertEquals(24, display.ui.myHand.size)
+        val second = display.nextWave()
+        display.onWaveStart(second)
+        display.render(true)
+        display.landWave(second)
+        display.render(true)
+        assertEquals(25, display.ui.myHand.size)
+        display.finishPlayback()
+        display.render(false)
+        assertTrue(display.ui.myHand.isEmpty())
+        assertEquals(0, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertFalse(display.ui.roundOver)
+    }
+
+    @Test
+    fun roundOverPanelWaitsForHostFlightsThenAppears() {
+        val e = UnoEngine(UnoConfig(playerCount = 2, mode = GameMode.NO_MERCY), seed = 13L)
+        e.startRound()
+        e.debugFillHand(0, 23)
+        e.debugForcePenalty(0, 10)
+        val display = TableDisplay(0)
+        display.ingest(snapshotUi(e))
+        display.render(false)
+
+        assertTrue(e.drawCard(0).ok)
+        val parsed = snapshotUi(e)
+        assertTrue(parsed.roundOver)
+        display.ingest(parsed)
+        display.render(false)
+        // 终局快照已到，但淘汰摸牌飞牌还在队列：面板必须等播完再出现。
+        assertFalse(display.ui.roundOver)
+        assertEquals(23, display.ui.myHand.size)
+        val first = display.nextWave()
+        display.onWaveStart(first)
+        display.render(true)
+        assertFalse(display.ui.roundOver)
+        assertTrue(display.ui.animating)
+        display.landWave(first)
+        display.render(true)
+        assertEquals(24, display.ui.myHand.size)
+        assertFalse(display.ui.roundOver)
+        val second = display.nextWave()
+        display.onWaveStart(second)
+        display.render(true)
+        display.landWave(second)
+        display.render(true)
+        display.finishPlayback()
+        display.render(false)
+        assertTrue(display.ui.roundOver)
+        assertFalse(display.ui.animating)
+        assertTrue(display.ui.myHand.isEmpty())
+    }
+
+    @Test
+    fun zeroPassKeepsPreSwapHandsUntilSwapWaveLands() {
+        val e = UnoEngine(UnoConfig(playerCount = 4, mode = GameMode.NO_MERCY), seed = 5L)
+        e.startRound()
+        val zero = UnoCard(e.currentColor, UnoType.NUMBER, 0)
+        val red5 = UnoCard(UnoColor.RED, UnoType.NUMBER, 5)
+        val blue5 = UnoCard(UnoColor.BLUE, UnoType.NUMBER, 5)
+        val green1 = UnoCard(UnoColor.GREEN, UnoType.NUMBER, 1)
+        val green2 = UnoCard(UnoColor.GREEN, UnoType.NUMBER, 2)
+        val yellow3 = UnoCard(UnoColor.YELLOW, UnoType.NUMBER, 3)
+        val yellow4 = UnoCard(UnoColor.YELLOW, UnoType.NUMBER, 4)
+        val red9 = UnoCard(UnoColor.RED, UnoType.NUMBER, 9)
+        val blue9 = UnoCard(UnoColor.BLUE, UnoType.NUMBER, 9)
+        val green9 = UnoCard(UnoColor.GREEN, UnoType.NUMBER, 9)
+        e.players[0].hand.clear(); e.players[0].hand += listOf(zero, red5, blue5)
+        e.players[1].hand.clear(); e.players[1].hand += listOf(green1, green2)
+        e.players[2].hand.clear(); e.players[2].hand += listOf(yellow3, yellow4)
+        e.players[3].hand.clear(); e.players[3].hand += listOf(red9, blue9, green9)
+        e.players.forEach { it.calledUno = false }
+        val display = TableDisplay(0)
+        display.ingest(snapshotUi(e))
+        display.render(false)
+        val oldTop = display.ui.topCard
+
+        assertTrue(e.playCard(0, 0).ok)
+        val parsed = snapshotUi(e)
+        val delta = display.ingest(parsed)
+        assertEquals(1, delta.flights.count { it.kind == FlightKind.PLAY })
+        assertEquals(4, delta.flights.count { it.kind == FlightKind.SWAP })
+        display.render(false)
+        // 0 牌还在飞：打出后剩下的旧手牌/旧张数保持到换牌落地；0 已移出手牌。
+        assertEquals(listOf(red5, blue5), display.ui.myHand)
+        assertEquals(2, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertEquals(3, display.ui.players.first { it.seat == 3 }.cardCount)
+        assertEquals(oldTop, display.ui.previousTopCard)
+
+        // 第一波：0 牌飞向牌桌。
+        val playWave = display.nextWave()
+        assertEquals(FlightKind.PLAY, playWave.single().kind)
+        display.onWaveStart(playWave)
+        display.render(true)
+        assertEquals(listOf(red5, blue5), display.ui.myHand)
+        assertEquals(2, display.ui.players.first { it.seat == 0 }.cardCount)
+        display.landWave(playWave)
+        display.render(true)
+        // 0 已落桌，但换牌还没起飞：仍是换牌前张数/手牌。
+        assertEquals(listOf(red5, blue5), display.ui.myHand)
+        assertEquals(3, display.ui.players.first { it.seat == 3 }.cardCount)
+
+        // 第二波：所有未淘汰玩家同时换牌，源座位迷你手牌清空。
+        val swapWave = display.nextWave()
+        assertEquals(4, swapWave.size)
+        assertTrue(swapWave.all { it.kind == FlightKind.SWAP })
+        display.onWaveStart(swapWave)
+        display.render(true)
+        assertEquals(listOf(red5, blue5), display.ui.myHand)
+        e.players.forEach { p ->
+            assertEquals(0, display.ui.players.first { it.seat == p.seat }.cardCount)
+        }
+        display.landWave(swapWave)
+        display.render(true)
+        // 落地后切到快照最终态：自己收到 3 号位的手牌，3 号位收到 2 张。
+        assertEquals(listOf(red9, blue9, green9), display.ui.myHand)
+        assertEquals(3, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertEquals(2, display.ui.players.first { it.seat == 3 }.cardCount)
+        display.finishPlayback()
+        display.render(false)
+        assertEquals(listOf(red9, blue9, green9), display.ui.myHand)
+    }
+
+    @Test
+    fun sevenSwapHoldsOldHandAndSurvivesMidSwapUnoPenalty() {
+        val e = UnoEngine(UnoConfig(playerCount = 4, mode = GameMode.NO_MERCY), seed = 9L)
+        e.startRound()
+        val red5 = UnoCard(UnoColor.RED, UnoType.NUMBER, 5)
+        val blue5 = UnoCard(UnoColor.BLUE, UnoType.NUMBER, 5)
+        val yellow7 = UnoCard(UnoColor.YELLOW, UnoType.NUMBER, 7)
+        e.players[0].hand.clear(); e.players[0].hand += listOf(red5, blue5)
+        e.players[1].hand.clear(); e.players[1].hand += listOf(yellow7)
+        e.players[1].calledUno = false
+        assertTrue(e.debugForceSwap(0))
+        val display = TableDisplay(0)
+        display.ingest(snapshotUi(e))
+        display.render(false)
+        assertEquals(listOf(red5, blue5), display.ui.myHand)
+
+        assertTrue(e.chooseSwapTarget(0, 1).ok)
+        val swapParsed = snapshotUi(e)
+        val swapDelta = display.ingest(swapParsed)
+        assertEquals(2, swapDelta.flights.count { it.kind == FlightKind.SWAP })
+        display.render(false)
+        // 7 换牌选择完：面板收起，但换牌没落地前仍显示旧手牌/旧张数。
+        assertEquals(-1, display.ui.pendingSwapSeat)
+        assertEquals(listOf(red5, blue5), display.ui.myHand)
+        assertEquals(2, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertEquals(1, display.ui.players.first { it.seat == 1 }.cardCount)
+
+        // 换牌飞行途中自己被抢 UNO：罚抽 2 张（追加在 SWAP 波后面）。
+        assertTrue(e.catchUno(2, 0).ok)
+        val penaltyParsed = snapshotUi(e)
+        val penaltyDelta = display.ingest(penaltyParsed)
+        assertEquals(2, penaltyDelta.flights.count { it.kind == FlightKind.DRAW })
+        display.render(false)
+        assertEquals(listOf(red5, blue5), display.ui.myHand)
+
+        val swapWave = display.nextWave()
+        assertEquals(2, swapWave.size)
+        assertTrue(swapWave.all { it.kind == FlightKind.SWAP })
+        display.onWaveStart(swapWave)
+        display.render(true)
+        assertEquals(0, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertEquals(0, display.ui.players.first { it.seat == 1 }.cardCount)
+        display.landWave(swapWave)
+        display.render(true)
+        // 换牌落地：先看到换来的 1 张手牌（罚抽的 2 张还没落地，不一起误露出来）。
+        assertEquals(listOf(yellow7), display.ui.myHand)
+        assertEquals(1, display.ui.players.first { it.seat == 0 }.cardCount)
+
+        val firstDraw = display.nextWave()
+        display.onWaveStart(firstDraw)
+        display.render(true)
+        display.landWave(firstDraw)
+        display.render(true)
+        assertEquals(2, display.ui.myHand.size)
+        assertEquals(2, display.ui.players.first { it.seat == 0 }.cardCount)
+        val secondDraw = display.nextWave()
+        display.onWaveStart(secondDraw)
+        display.render(true)
+        display.landWave(secondDraw)
+        display.render(true)
+        assertEquals(3, display.ui.myHand.size)
+        assertEquals(3, display.ui.players.first { it.seat == 0 }.cardCount)
+        display.finishPlayback()
+        display.render(false)
+        assertEquals(listOf(yellow7) + e.players[0].hand.drop(1), display.ui.myHand)
+        assertFalse(display.ui.animating)
+    }
+}

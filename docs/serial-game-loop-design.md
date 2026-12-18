@@ -9,6 +9,7 @@
 > 3. 为在 JVM 里复用真房主做联调，`GameViewModel` 增加了 `clock` / `HostLink` / `scope` / `hostSeatIsBot` 四个注入点（生产全部用默认值）。
 > 4. `HostSimulatorTest` 改为直接 new 真 `GameViewModel` 当房主（座位 0 换机器人），不再手写一套房主循环。
 > 5. 客人端飞牌协程改用 `CoroutineStart.LAZY` + `flightJob?.isActive`（`Dispatchers.Main.immediate` 会让协程体在 `launch` 返回前同步跑完，旧写法会把一个已完成的 Job 留在字段里，播放永久停摆）。
+> 6. 后续 review 修复：房主与客人统一到 `ui/TableDisplay.kt` 的「最新快照 + 动画进度投影」，删除 `applyVisual*` 增量与 `pendingFlights` 双轨（事件按 `eventTotal` 增量入队，0/7 换牌用 `pendingSwaps`/旧手牌投影，`outHand`、`roundOver` 压制全端一致）；抢 UNO 罚抽动画期间冻结真人计时（B3 下发 -1，播完恢复剩余并补广播）；`timedSeatFor` 不给机器人 Choice 起表；机器人/超时动作校验 `ActionResult`，机器人喊 UNO 走统一快照刷新。
 
 ---
 

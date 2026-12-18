@@ -1640,10 +1640,10 @@ private fun CenterTable(
                         }
                     }
                 }
-                // 弃牌顶牌；联机客人播放“飞向中央”的出牌动画时先隐藏新顶牌，
+                // 弃牌顶牌；播放“飞向中央”的出牌动画时先隐藏新顶牌，
                 // 避免目的地提前出现一张同样的牌。但桌面不能空着：用快照里的
                 // prevTop（顶牌下面那张）当当前牌，牌飞到了再换成新顶牌。
-                val top = if (ui.guest && ui.animating && ui.flights.any { f -> f.kind == FlightKind.PLAY }) {
+                val top = if (ui.animating && ui.flights.any { f -> f.kind == FlightKind.PLAY }) {
                     ui.previousTopCard ?: ui.topCard
                 } else {
                     ui.topCard

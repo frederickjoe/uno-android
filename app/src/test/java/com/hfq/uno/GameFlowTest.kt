@@ -107,4 +107,23 @@ class GameFlowTest {
         assertEquals(5_000L, turnClockMs(1, 0, null, 1))
         assertEquals(60_000L, turnClockMs(1, 0, null, 999))
     }
+
+    @Test
+    fun timedSeatOnlyCountsHumanTurnsAndHumanChoices() {
+        val e = mercyEngine()
+        e.startRound()
+        // 机器人回合不计时。
+        assertEquals(-1, timedSeatFor(e))
+        e.players[0].isHuman = true
+        assertEquals(0, timedSeatFor(e))
+        // 7 换牌/颜色轮盘：真人选择计时，机器人选择不计时。
+        assertTrue(e.debugForceSwap(0))
+        assertEquals(0, timedSeatFor(e))
+        assertTrue(e.debugForceSwap(1))
+        assertEquals(-1, timedSeatFor(e))
+        assertTrue(e.debugForceRoulette(1))
+        assertEquals(-1, timedSeatFor(e))
+        e.players[1].isHuman = true
+        assertEquals(1, timedSeatFor(e))
+    }
 }

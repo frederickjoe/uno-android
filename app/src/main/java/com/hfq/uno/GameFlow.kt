@@ -48,6 +48,16 @@ fun nextWaitState(engine: UnoEngine): WaitState {
     }
 }
 
+/**
+ * 当前等待点应该由哪个座位占用回合计时；-1 表示不计时。
+ * 机器人回合、机器人的 7 换牌/颜色轮盘、挑战和终局都不显示倒计时。
+ */
+fun timedSeatFor(engine: UnoEngine): Int = when (val wait = nextWaitState(engine)) {
+    is WaitState.Human -> wait.seat
+    is WaitState.Choice -> if (engine.players.getOrNull(wait.seat)?.isHuman == true) wait.seat else -1
+    else -> -1
+}
+
 /** 回合计时的冻结记录：哪个座位的哪个回合、还剩多少毫秒。 */
 data class TurnClock(val round: Int, val seat: Int, val remainingMs: Long)
 
