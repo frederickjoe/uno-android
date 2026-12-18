@@ -1648,14 +1648,9 @@ private fun CenterTable(
                         }
                     }
                 }
-                // 弃牌顶牌；播放“飞向中央”的出牌动画时先隐藏新顶牌，
-                // 避免目的地提前出现一张同样的牌。但桌面不能空着：用快照里的
-                // prevTop（顶牌下面那张）当当前牌，牌飞到了再换成新顶牌。
-                val top = if (ui.animating && ui.flights.any { f -> f.kind == FlightKind.PLAY }) {
-                    ui.previousTopCard ?: ui.topCard
-                } else {
-                    ui.topCard
-                }
+                // 弃牌顶牌：TableDisplay 已经按每个 PLAY 波次落地投影，
+                // 飞行中保持这张牌之前的顶牌，落地瞬间才换成新顶牌。
+                val top = ui.topCard
                 // 固定 66x96 的槽位：无论有没有顶牌都在，飞牌动画用它作为落点。
                 Box(
                     Modifier

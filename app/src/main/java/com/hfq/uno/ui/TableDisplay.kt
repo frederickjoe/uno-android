@@ -39,6 +39,10 @@ class TableDisplay(var mySeat: Int = 0) {
     private var heldRoundWins: Map<Int, Int>? = null
     private var heldDirection: Int? = null
     private var heldCurrentColor: UnoColor? = null
+    // 桌面顶牌按 PLAY 波次逐张落地投影：后续快照已经带着更后面的顶牌，
+    // 飞行中也不能让桌面提前跳到未来那张，否则会出现顶牌跳变。
+    private var heldTopCard: UnoCard? = null
+    private var hasHeldTop = false
     // 弃同色：功能牌飞出期间，被同色弃掉的牌暂时还留在手牌/张数里，播完再一起消失。
     private var heldDiscardAllSeat: Int? = null
     private var heldDiscardAllCount: Int = 0
@@ -73,6 +77,8 @@ class TableDisplay(var mySeat: Int = 0) {
         heldRoundWins = null
         heldDirection = null
         heldCurrentColor = null
+        heldTopCard = null
+        hasHeldTop = false
         heldDiscardAllSeat = null
         heldDiscardAllCount = 0
         visualDeckCount = null
@@ -103,6 +109,8 @@ class TableDisplay(var mySeat: Int = 0) {
             heldRoundWins = null
             heldDirection = null
             heldCurrentColor = null
+            heldTopCard = null
+            hasHeldTop = false
             heldDiscardAllSeat = null
             heldDiscardAllCount = 0
             visualDeckCount = null
@@ -125,6 +133,8 @@ class TableDisplay(var mySeat: Int = 0) {
             heldOutSeats = ui.players.filter { it.out }.map { it.seat }.toSet()
             heldRoundWins = ui.players.associate { it.seat to it.roundWins }
             heldDirection = ui.direction
+            heldTopCard = ui.topCard
+            hasHeldTop = true
             // 颜色轮盘选色是例外：颜色在抽牌动画开始前立即切过去。
             heldCurrentColor = if (immediateRouletteColor) null else ui.currentColor
             if (discardAllEvent != null && discardAllEvent.count > 0) {
@@ -225,6 +235,7 @@ class TableDisplay(var mySeat: Int = 0) {
             heldRoundWins = heldRoundWins,
             heldDirection = heldDirection,
             heldCurrentColor = heldCurrentColor,
+            topCardOverride = if (hasHeldTop) heldTopCard else base.topCard,
             heldDiscardAllSeat = heldDiscardAllSeat,
             heldDiscardAllCount = heldDiscardAllCount,
             visualDeckCount = visualDeckCount,
@@ -269,6 +280,12 @@ class TableDisplay(var mySeat: Int = 0) {
             heldMyHand = null
         }
         wave.forEach { flight ->
+            if (flight.kind == FlightKind.PLAY) {
+                flight.card?.let {
+                    heldTopCard = it
+                    hasHeldTop = true
+                }
+            }
             if (flight.kind == FlightKind.DRAW) {
                 val left = (pendingLands[flight.seat] ?: 0) - 1
                 if (left > 0) pendingLands[flight.seat] = left else pendingLands.remove(flight.seat)
@@ -293,6 +310,8 @@ class TableDisplay(var mySeat: Int = 0) {
         heldRoundWins = null
         heldDirection = null
         heldCurrentColor = null
+        heldTopCard = null
+        hasHeldTop = false
         heldDiscardAllSeat = null
         heldDiscardAllCount = 0
         visualDeckCount = null
@@ -389,6 +408,7 @@ fun renderTableDisplay(
     heldRoundWins: Map<Int, Int>?,
     heldDirection: Int?,
     heldCurrentColor: UnoColor?,
+    topCardOverride: UnoCard?,
     heldDiscardAllSeat: Int?,
     heldDiscardAllCount: Int,
     visualDeckCount: Int?,
@@ -465,6 +485,7 @@ fun renderTableDisplay(
         playableIndices = if (animationActive) emptySet() else base.playableIndices,
         currentColor = heldCurrentColor ?: base.currentColor,
         direction = heldDirection ?: base.direction,
+        topCard = topCardOverride,
         drawPileCount = visualDeckCount ?: base.drawPileCount,
         // 回合结束时（最后一人被淘汰/有人打空手牌）快照里的 roundOver 立即为真，
         // 但动作动画还没收尾（heldTurnSeat 还在）：面板等整段动画播完再出现。

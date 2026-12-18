@@ -57,7 +57,8 @@ class TableDisplayTest {
         assertEquals(listOf(kept), display.ui.myHand)
         assertEquals(1, display.ui.players.first { it.seat == 0 }.cardCount)
         assertEquals(oldTop, display.ui.previousTopCard)
-        assertEquals(played, display.ui.topCard)
+        // 飞牌还在空中：桌面顶牌保持旧牌，落地瞬间才换成打出的牌。
+        assertEquals(oldTop, display.ui.topCard)
         // 快照里 currentSeat 已经切到下一位（1），但出牌飞行完成前高亮框仍留在座位 0。
         assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
         assertFalse(display.ui.players.first { it.seat == 1 }.isTurn)
@@ -75,17 +76,20 @@ class TableDisplayTest {
         assertTrue(display.ui.animating)
         assertEquals(1, display.ui.myHand.size)
         assertEquals(1, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertEquals(oldTop, display.ui.topCard)
         assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
         assertFalse(display.ui.players.first { it.seat == 1 }.isTurn)
         assertEquals("before", display.ui.tableText.logLine)
         display.landWave(wave)
         display.render(true)
         assertTrue(display.ui.flights.isEmpty())
+        assertEquals(played, display.ui.topCard)
         assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
         assertEquals("before", display.ui.tableText.logLine)
         display.finishPlayback()
         display.render(false)
         assertFalse(display.ui.animating)
+        assertEquals(played, display.ui.topCard)
         assertEquals(listOf(kept), display.ui.myHand)
         // 飞牌动画真正播完后，高亮框和牌堆下方文字才切到下一个座位/最新日志。
         assertFalse(display.ui.players.first { it.seat == 0 }.isTurn)
@@ -94,6 +98,58 @@ class TableDisplayTest {
         assertEquals(1, display.ui.tableText.currentSeat)
         assertFalse(display.ui.tableText.isMyTurn)
         assertEquals(setOf(0), display.ui.playableIndices)
+    }
+
+    @Test
+    fun queuedNextPlayDoesNotJumpTopCardEarly() {
+        val e = UnoEngine(UnoConfig(playerCount = 4, mode = GameMode.NO_MERCY), seed = 41L)
+        e.startRound()
+        val color = e.currentColor
+        val skip1 = UnoCard(color, UnoType.SKIP_EVERYONE)
+        val skip2 = UnoCard(color, UnoType.SKIP_EVERYONE)
+        val third = UnoCard(color, UnoType.NUMBER, 5)
+        e.players[0].hand.clear()
+        e.players[0].hand += listOf(skip1, skip2, third)
+        val display = TableDisplay(0)
+        display.ingest(snapshotUi(e))
+        display.render(false)
+        val oldTop = display.ui.topCard
+
+        // 连续两张跳过所有人：第二张牌的 B1 快照可能在第一张还在飞时已经到达客人端。
+        assertTrue(e.playCard(0, 0).ok)
+        val delta1 = display.ingest(snapshotUi(e))
+        assertEquals(skip1, delta1.flights.single().card)
+        display.render(false)
+        assertEquals(oldTop, display.ui.topCard)
+
+        assertTrue(e.playCard(0, 0).ok)
+        val delta2 = display.ingest(snapshotUi(e))
+        assertEquals(skip2, delta2.flights.single().card)
+        display.render(false)
+        // 基础快照里的顶牌已经是 skip2，但第一张还在飞，桌面仍必须是旧顶牌。
+        assertEquals(oldTop, display.ui.topCard)
+
+        val first = display.nextWave()
+        assertEquals(skip1, first.single().card)
+        display.onWaveStart(first)
+        display.render(true)
+        assertEquals(oldTop, display.ui.topCard)
+        display.landWave(first)
+        display.render(true)
+        assertEquals(skip1, display.ui.topCard)
+
+        val second = display.nextWave()
+        assertEquals(skip2, second.single().card)
+        display.onWaveStart(second)
+        display.render(true)
+        // 第二张飞行中桌面是第一张，不会提前跳到第二张。
+        assertEquals(skip1, display.ui.topCard)
+        display.landWave(second)
+        display.render(true)
+        assertEquals(skip2, display.ui.topCard)
+        display.finishPlayback()
+        display.render(false)
+        assertEquals(skip2, display.ui.topCard)
     }
 
     @Test
@@ -439,24 +495,32 @@ class TableDisplayTest {
         val display = TableDisplay(0)
         display.ingest(snapshotUi(e))
         display.render(false)
+        val oldTop = display.ui.topCard
 
         assertTrue(e.playCard(0, 0).ok)
         val parsed = snapshotUi(e)
         assertEquals(1, parsed.players.first { it.seat == 0 }.cardCount)
+        // 引擎会把同色副牌压在弃同色牌下面，所以快照 prevTop 是被弃掉的副牌而不是原顶牌；
+        // 顶牌投影不能读 prevTop，必须保留动画前桌面顶牌。
+        assertEquals(matched2, parsed.previousTopCard)
         val delta = display.ingest(parsed)
         assertEquals(1, delta.flights.count { it.kind == FlightKind.PLAY })
         display.render(false)
         // 功能牌在飞时只移出打出的那张，同色被弃掉的牌等牌落地才一起消失。
         assertEquals(listOf(matched1, matched2, other), display.ui.myHand)
         assertEquals(3, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertEquals(oldTop, display.ui.topCard)
         val wave = display.nextWave()
         display.onWaveStart(wave)
         display.render(true)
+        assertEquals(oldTop, display.ui.topCard)
         display.landWave(wave)
         display.render(true)
+        assertEquals(discardAll, display.ui.topCard)
         assertEquals(listOf(matched1, matched2, other), display.ui.myHand)
         display.finishPlayback()
         display.render(false)
+        assertEquals(discardAll, display.ui.topCard)
         assertEquals(listOf(other), display.ui.myHand)
         assertEquals(1, display.ui.players.first { it.seat == 0 }.cardCount)
     }
