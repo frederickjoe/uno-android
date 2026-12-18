@@ -1665,62 +1665,66 @@ private fun CenterTable(
             }
 
             Spacer(Modifier.height(6.dp))
+            // 牌堆下方的文字使用 TableDisplay 的动画冻结快照：
+            // 飞牌播完前保持上一帧，播完才切到最新状态和日志。
+            val text = ui.tableText
+            val challenge = text.challenge
             Text(
                 text = when {
-                    ui.challenge?.targetSeat == ui.mySeat -> stringResource(
+                    challenge?.targetSeat == text.mySeat -> stringResource(
                         R.string.game_challenge_body,
-                        ui.challenge.sourceName,
-                        ui.challenge.targetName,
+                        challenge.sourceName,
+                        challenge.targetName,
                     )
-                    ui.challenge != null -> stringResource(
+                    challenge != null -> stringResource(
                         R.string.game_challenge_waiting,
-                        ui.challenge.targetName,
+                        challenge.targetName,
                     )
-                    ui.roundOver -> ""
-                    ui.pendingDraw > 0 && ui.isMyTurn -> if (ui.noMercy) {
+                    text.roundOver -> ""
+                    text.pendingDraw > 0 && text.isMyTurn -> if (text.noMercy) {
                         stringResource(
                             R.string.game_penalty_mine_mercy,
-                            ui.pendingDraw,
-                            ui.pendingDrawValue,
+                            text.pendingDraw,
+                            text.pendingDrawValue,
                         )
                     } else {
-                        stringResource(R.string.game_penalty_mine, ui.pendingDraw)
+                        stringResource(R.string.game_penalty_mine, text.pendingDraw)
                     }
-                    ui.pendingDraw > 0 -> stringResource(
+                    text.pendingDraw > 0 -> stringResource(
                         R.string.game_penalty_waiting,
-                        ui.players.firstOrNull { it.seat == ui.currentSeat }?.name.orEmpty(),
-                        ui.pendingDraw,
+                        ui.players.firstOrNull { it.seat == text.currentSeat }?.name.orEmpty(),
+                        text.pendingDraw,
                     )
-                    ui.rouletteSeat == ui.mySeat ->
+                    text.rouletteSeat == text.mySeat ->
                         stringResource(R.string.game_roulette_pick)
-                    ui.rouletteSeat >= 0 -> stringResource(
+                    text.rouletteSeat >= 0 -> stringResource(
                         R.string.game_roulette_waiting,
-                        ui.players.firstOrNull { it.seat == ui.rouletteSeat }?.name.orEmpty(),
+                        ui.players.firstOrNull { it.seat == text.rouletteSeat }?.name.orEmpty(),
                     )
-                    ui.pendingSwapSeat == ui.mySeat -> stringResource(R.string.game_swap_pick)
-                    ui.pendingSwapSeat >= 0 -> stringResource(
+                    text.pendingSwapSeat == text.mySeat -> stringResource(R.string.game_swap_pick)
+                    text.pendingSwapSeat >= 0 -> stringResource(
                         R.string.game_swap_waiting,
-                        ui.players.firstOrNull { it.seat == ui.pendingSwapSeat }?.name.orEmpty(),
+                        ui.players.firstOrNull { it.seat == text.pendingSwapSeat }?.name.orEmpty(),
                     )
                     pickingWildColor -> stringResource(R.string.game_select_color)
-                    ui.hasChoicePending -> stringResource(R.string.game_your_turn)
-                    ui.mustPlayDrawn -> stringResource(R.string.error_must_play_drawn)
-                    ui.isMyTurn && ui.afterDrawSeat == ui.mySeat -> stringResource(R.string.game_drawn_playable)
-                    ui.isMyTurn -> stringResource(R.string.game_your_turn)
+                    text.hasChoicePending -> stringResource(R.string.game_your_turn)
+                    text.mustPlayDrawn -> stringResource(R.string.error_must_play_drawn)
+                    text.isMyTurn && text.afterDrawSeat == text.mySeat -> stringResource(R.string.game_drawn_playable)
+                    text.isMyTurn -> stringResource(R.string.game_your_turn)
                     else -> stringResource(
                         R.string.game_waiting_turn,
-                        ui.players.firstOrNull { it.seat == ui.currentSeat }?.name.orEmpty(),
+                        ui.players.firstOrNull { it.seat == text.currentSeat }?.name.orEmpty(),
                     )
                 },
-                color = if (ui.isMyTurn || ui.rouletteSeat >= 0 || ui.pendingSwapSeat >= 0 ||
-                    ui.challenge?.targetSeat == ui.mySeat || pickingWildColor
+                color = if (text.isMyTurn || text.rouletteSeat >= 0 || text.pendingSwapSeat >= 0 ||
+                    challenge?.targetSeat == text.mySeat || pickingWildColor
                 ) {
                     UnoColors.Gold
                 } else {
                     UnoColors.TextSecondary
                 },
                 fontSize = 12.sp,
-                fontWeight = if (ui.isMyTurn) FontWeight.Bold else FontWeight.Normal,
+                fontWeight = if (text.isMyTurn) FontWeight.Bold else FontWeight.Normal,
                 // 摸牌飞牌从文字下方经过；加一点阴影，文字始终清楚。
                 style = TextStyle(
                     shadow = Shadow(
@@ -1740,7 +1744,7 @@ private fun CenterTable(
             // 预留一行日志的高度：第一张牌打出、日志出现时不会把上面的牌堆顶上去。
             Spacer(Modifier.height(3.dp))
             Text(
-                text = ui.log.lastOrNull().orEmpty().ifBlank { " " },
+                text = text.logLine.orEmpty().ifBlank { " " },
                 color = UnoColors.TextSecondary.copy(alpha = 0.8f),
                 fontSize = 9.sp,
                 maxLines = 1,

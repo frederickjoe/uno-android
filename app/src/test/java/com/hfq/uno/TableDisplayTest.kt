@@ -34,7 +34,11 @@ class TableDisplayTest {
         e.players[0].hand += kept
         val display = TableDisplay(0)
         display.ingest(snapshotUi(e))
+        display.updateBase { it.copy(log = listOf("before")) }
         display.render(false)
+        assertEquals("before", display.ui.tableText.logLine)
+        assertEquals(0, display.ui.tableText.currentSeat)
+        assertTrue(display.ui.tableText.isMyTurn)
         val oldTop = display.ui.topCard
         assertEquals(2, display.ui.myHand.size)
         assertEquals(2, display.ui.players.first { it.seat == 0 }.cardCount)
@@ -47,6 +51,7 @@ class TableDisplayTest {
         // B2/重复快照同一 eventTotal 不会重复造飞牌。
         assertEquals(0, display.ingest(parsed).flights.size)
         assertEquals(1, display.queuedFlightCount())
+        display.updateBase { it.copy(log = listOf("before", "played")) }
         display.render(false)
         // 快照已经是最终态：出牌只移除一次，不能像旧 applyVisualPlay 那样再扣一次。
         assertEquals(listOf(kept), display.ui.myHand)
@@ -56,6 +61,10 @@ class TableDisplayTest {
         // 快照里 currentSeat 已经切到下一位（1），但出牌飞行完成前高亮框仍留在座位 0。
         assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
         assertFalse(display.ui.players.first { it.seat == 1 }.isTurn)
+        // 牌堆下方状态文字/日志也保持动画前快照，不提前切到下一回合。
+        assertEquals("before", display.ui.tableText.logLine)
+        assertEquals(0, display.ui.tableText.currentSeat)
+        assertTrue(display.ui.tableText.isMyTurn)
 
         val wave = display.nextWave()
         assertEquals(FlightKind.PLAY, wave.single().kind)
@@ -66,17 +75,22 @@ class TableDisplayTest {
         assertEquals(1, display.ui.players.first { it.seat == 0 }.cardCount)
         assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
         assertFalse(display.ui.players.first { it.seat == 1 }.isTurn)
+        assertEquals("before", display.ui.tableText.logLine)
         display.landWave(wave)
         display.render(true)
         assertTrue(display.ui.flights.isEmpty())
         assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
+        assertEquals("before", display.ui.tableText.logLine)
         display.finishPlayback()
         display.render(false)
         assertFalse(display.ui.animating)
         assertEquals(listOf(kept), display.ui.myHand)
-        // 飞牌动画真正播完后，高亮框才切到下一个座位。
+        // 飞牌动画真正播完后，高亮框和牌堆下方文字才切到下一个座位/最新日志。
         assertFalse(display.ui.players.first { it.seat == 0 }.isTurn)
         assertTrue(display.ui.players.first { it.seat == 1 }.isTurn)
+        assertEquals("played", display.ui.tableText.logLine)
+        assertEquals(1, display.ui.tableText.currentSeat)
+        assertFalse(display.ui.tableText.isMyTurn)
     }
 
     @Test

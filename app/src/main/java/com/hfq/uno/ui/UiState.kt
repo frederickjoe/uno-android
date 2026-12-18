@@ -45,6 +45,47 @@ data class ChallengeUi(
     val penalty: Int = 4,
 )
 
+/**
+ * 牌桌中央牌堆下方状态文字 + 最新一行日志的显示快照。
+ * 动画播放期间沿用上一帧快照，整段动画播完才切到最新快照，
+ * 避免飞牌还在空中时文字和日志已经提前变成下一回合。
+ */
+data class TableTextUi(
+    val mySeat: Int = 0,
+    val currentSeat: Int = 0,
+    val challenge: ChallengeUi? = null,
+    val roundOver: Boolean = false,
+    val pendingDraw: Int = 0,
+    val pendingDrawValue: Int = 0,
+    val noMercy: Boolean = false,
+    val rouletteSeat: Int = -1,
+    val pendingSwapSeat: Int = -1,
+    val afterDrawSeat: Int = -1,
+    val isMyTurn: Boolean = false,
+    val hasChoicePending: Boolean = false,
+    val mustPlayDrawn: Boolean = false,
+    val logLine: String? = null,
+) {
+    companion object {
+        fun from(ui: GameUi): TableTextUi = TableTextUi(
+            mySeat = ui.mySeat,
+            currentSeat = ui.currentSeat,
+            challenge = ui.challenge,
+            roundOver = ui.roundOver,
+            pendingDraw = ui.pendingDraw,
+            pendingDrawValue = ui.pendingDrawValue,
+            noMercy = ui.noMercy,
+            rouletteSeat = ui.rouletteSeat,
+            pendingSwapSeat = ui.pendingSwapSeat,
+            afterDrawSeat = ui.afterDrawSeat,
+            isMyTurn = ui.isMyTurn,
+            hasChoicePending = ui.hasChoicePending,
+            mustPlayDrawn = ui.mustPlayDrawn,
+            logLine = ui.log.lastOrNull(),
+        )
+    }
+}
+
 data class GameUi(
     val screen: Screen = Screen.LOBBY,
     val config: UnoConfig = UnoConfig(),
@@ -82,6 +123,8 @@ data class GameUi(
     /** 引擎历史事件总数；增量取 [rawEvents] 尾部新增事件用。 */
     val eventTotal: Int = 0,
     val log: List<String> = emptyList(),
+    /** 牌堆下方状态文字/最新日志的动画冻结快照。 */
+    val tableText: TableTextUi = TableTextUi(),
     val multiplayer: Boolean = false,
     val guest: Boolean = false,
     val animating: Boolean = false,

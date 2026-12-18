@@ -28,6 +28,8 @@ class TableDisplay(var mySeat: Int = 0) {
     private var heldMyHand: List<UnoCard>? = null
     // 动作起飞后快照里的 currentSeat 已经切到下一位；动画播完前高亮仍留在出牌者身上。
     private var heldTurnSeat: Int? = null
+    // 牌堆下方的状态文字和最新日志：动画播放期间保持上一帧快照，播完才切到最新状态。
+    private var heldTableText: TableTextUi? = null
     // 摸牌动画期间的临时显示：牌堆数字随着起飞逐张减少，迷你手牌等落地才逐个增加。
     private var visualDeckCount: Int? = null
     private var currentFlights: List<CardFlightUi> = emptyList()
@@ -54,6 +56,7 @@ class TableDisplay(var mySeat: Int = 0) {
         pendingSwaps.clear()
         heldMyHand = null
         heldTurnSeat = null
+        heldTableText = null
         visualDeckCount = null
         currentFlights = emptyList()
         seenRound = -1
@@ -77,6 +80,7 @@ class TableDisplay(var mySeat: Int = 0) {
             pendingSwaps.clear()
             heldMyHand = null
             heldTurnSeat = null
+            heldTableText = null
             visualDeckCount = null
             currentFlights = emptyList()
         }
@@ -165,6 +169,13 @@ class TableDisplay(var mySeat: Int = 0) {
     }
 
     fun render(animating: Boolean, toast: String? = base.toast) {
+        val animatingNow = animating || currentFlights.isNotEmpty() || queue.isNotEmpty()
+        if (animatingNow && heldTableText == null) {
+            heldTableText = ui.tableText
+        } else if (!animatingNow) {
+            heldTableText = null
+        }
+        val text = heldTableText ?: TableTextUi.from(base)
         ui = renderTableDisplay(
             base = base,
             pendingLands = pendingLands,
@@ -177,6 +188,7 @@ class TableDisplay(var mySeat: Int = 0) {
             queueEmpty = queue.isEmpty(),
             animating = animating,
             toast = toast,
+            tableText = text,
         )
     }
 
@@ -232,6 +244,7 @@ class TableDisplay(var mySeat: Int = 0) {
         pendingSwaps.clear()
         heldMyHand = null
         heldTurnSeat = null
+        heldTableText = null
         visualDeckCount = null
         if (base.players.firstOrNull { it.seat == mySeat }?.out == true) {
             base = base.copy(myHand = emptyList())
@@ -327,6 +340,7 @@ fun renderTableDisplay(
     queueEmpty: Boolean,
     animating: Boolean,
     toast: String?,
+    tableText: TableTextUi,
 ): GameUi {
     // 正在飞的换牌：源座位迷你手牌清空（空槽由 CardCountStack 保留高度）。
     val swapHiddenSeats = currentFlights
@@ -371,5 +385,6 @@ fun renderTableDisplay(
         toast = toast,
         animating = animating,
         flights = currentFlights,
+        tableText = tableText,
     )
 }
