@@ -5,6 +5,7 @@ import com.hfq.uno.engine.UnoCard
 import com.hfq.uno.engine.UnoColor
 import com.hfq.uno.engine.UnoConfig
 import com.hfq.uno.engine.UnoEngine
+import com.hfq.uno.engine.UnoEvent
 import com.hfq.uno.engine.UnoType
 import com.hfq.uno.ui.FlightKind
 import com.hfq.uno.ui.TableDisplay
@@ -118,6 +119,35 @@ class TableDisplayTest {
         display.render(false)
         assertEquals(0, display.ui.drawPileCount)
         assertEquals(listOf(red5, blue5, red5), display.ui.myHand)
+    }
+
+    @Test
+    fun oneSnapshotFlightsShareBatchAndLaterSnapshotStartsNewBatch() {
+        val e = UnoEngine(UnoConfig(playerCount = 4), seed = 3L)
+        e.startRound()
+        e.debugForcePenalty(0, 4)
+        assertTrue(e.drawCard(0).ok)
+        val display = TableDisplay(0)
+        val parsed = snapshotUi(e)
+        val delta = display.ingest(parsed)
+        assertEquals(4, delta.flights.count { it.kind == FlightKind.DRAW })
+        assertTrue(delta.flights.all { it.batchId != 0L })
+        assertEquals(1, delta.flights.map { it.batchId }.distinct().size)
+
+        val firstWave = display.nextWave()
+        val firstBatch = firstWave.single().batchId
+        // 队列里剩下的是同一批的 3 张罚抽，不是掉队。
+        assertFalse(display.hasQueuedBatchOtherThan(firstBatch))
+
+        val secondParsed = parsed.copy(
+            rawEvents = parsed.rawEvents + UnoEvent.Drew(seat = 0, count = 1),
+            eventTotal = parsed.eventTotal + 1,
+        )
+        val second = display.ingest(secondParsed)
+        assertEquals(1, second.flights.size)
+        assertTrue(second.flights.single().batchId != firstBatch)
+        // 下一份快照的飞牌排进来后才算真正掉队。
+        assertTrue(display.hasQueuedBatchOtherThan(firstBatch))
     }
 
     @Test

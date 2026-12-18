@@ -21,6 +21,10 @@ data class CardFlightUi(
     val toSeat: Int = -1,
     /** 连续摸多张时每张用更短的飞行时间。 */
     val quick: Boolean = false,
+    /** 同一份快照事件产生的飞牌批次；用于区分「一次多张牌」和真正掉队。 */
+    val batchId: Long = 0L,
+    /** 客人端掉队加速时覆盖本波动画时长，保证动画和落地时刻一致；null 用默认时长。 */
+    val durationMs: Long? = null,
 )
 
 /**
@@ -42,11 +46,14 @@ object CardFlightTiming {
     const val DRAW_CHAIN_MS = 240L
     const val SWAP_MS = 860L
 
-    fun durationMs(flight: CardFlightUi): Long = when (flight.kind) {
+    fun baseDurationMs(flight: CardFlightUi): Long = when (flight.kind) {
         FlightKind.PLAY -> PLAY_MS
         FlightKind.DRAW -> if (flight.quick) DRAW_CHAIN_MS else DRAW_MS
         FlightKind.SWAP -> SWAP_MS
     }
+
+    fun durationMs(flight: CardFlightUi): Long =
+        flight.durationMs?.coerceAtLeast(1L) ?: baseDurationMs(flight)
 }
 
 /**

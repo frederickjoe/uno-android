@@ -8,6 +8,7 @@ import com.hfq.uno.ui.CardFlightTiming
 import com.hfq.uno.ui.FlightKind
 import com.hfq.uno.ui.flightWaves
 import com.hfq.uno.ui.flightsFromEvents
+import com.hfq.uno.ui.guestWaveDurationMs
 import com.hfq.uno.ui.hidePendingDraws
 import com.hfq.uno.ui.nextDeckCount
 import org.junit.Assert.assertEquals
@@ -153,6 +154,25 @@ class CardFlightTest {
         val decoded = UnoEvent.fromJson(event.toJson()) as UnoEvent.Played
         assertEquals(6, decoded.cardIndex)
         assertEquals(card, decoded.card)
+    }
+
+    @Test
+    fun pacedFlightOverrideAndBatchAwareWaveDuration() {
+        var id = 0L
+        val quickDraws = flightsFromEvents(listOf(UnoEvent.Drew(seat = 2, count = 3))) { ++id }
+        assertEquals(3, quickDraws.size)
+        assertEquals(CardFlightTiming.DRAW_CHAIN_MS, CardFlightTiming.durationMs(quickDraws[0]))
+        // 同一批 3 张罚抽不是掉队：即使队列里还有 2 张同批飞牌也不加速。
+        assertEquals(
+            CardFlightTiming.DRAW_CHAIN_MS,
+            guestWaveDurationMs(listOf(quickDraws[0]), queuedFlightsAfterWave = 2, behind = false),
+        )
+        // 真正排进了下一份快照的飞牌才按 backlog 压缩；动画本身也拿同一个时长，
+        // 不会出现 delay 已结束但卡片才飞到一半被清掉。
+        assertEquals(72L, guestWaveDurationMs(listOf(quickDraws[0]), queuedFlightsAfterWave = 5, behind = true))
+        val paced = quickDraws[0].copy(durationMs = 72L)
+        assertEquals(72L, CardFlightTiming.durationMs(paced))
+        assertEquals(CardFlightTiming.DRAW_CHAIN_MS, CardFlightTiming.durationMs(quickDraws[0]))
     }
 
     @Test

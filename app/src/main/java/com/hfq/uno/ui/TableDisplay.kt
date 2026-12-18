@@ -34,12 +34,16 @@ class TableDisplay(var mySeat: Int = 0) {
     private var seenRound = -1
     private var seenEventTotal = 0
     private var flightIdSeq = 0L
+    private var flightBatchSeq = 0L
 
     fun isSameRound(round: Int): Boolean = round == seenRound
 
     fun hasQueuedFlights(): Boolean = queue.isNotEmpty()
 
     fun queuedFlightCount(): Int = queue.size
+
+    /** 队列里是否还有别的快照批次的飞牌；同一批多张摸牌/0 换牌不是掉队。 */
+    fun hasQueuedBatchOtherThan(batchId: Long): Boolean = queue.any { it.batchId != batchId }
 
     /** 清空全部动画与快照进度；新开一局/离开牌桌时调用。 */
     fun reset(initial: GameUi = GameUi(), seat: Int = mySeat) {
@@ -79,7 +83,13 @@ class TableDisplay(var mySeat: Int = 0) {
         val previousDeck = ui.drawPileCount
         val previousBaseHand = base.myHand
         val previousDisplayedHand = ui.myHand
-        val flights = flightsFromEvents(newEvents) { ++flightIdSeq }
+        val rawFlights = flightsFromEvents(newEvents) { ++flightIdSeq }
+        val flights = if (rawFlights.isEmpty()) {
+            rawFlights
+        } else {
+            val batchId = ++flightBatchSeq
+            rawFlights.map { it.copy(batchId = batchId) }
+        }
         if (sameRound && flights.isNotEmpty() && heldTurnSeat == null) {
             heldTurnSeat = ui.currentSeat
         }
@@ -283,6 +293,21 @@ fun guestFlightPace(backlog: Int): Float = when {
     backlog <= 5 -> 0.55f
     backlog <= 9 -> 0.3f
     else -> 0.14f
+}
+
+/**
+ * 客人端一波飞牌的播放/动画时长：只有队列里已经排进下一份快照（真正掉队）时
+ * 才按积压加速；同一份快照里的多张摸牌/0 换牌必须保持房主同速。
+ */
+fun guestWaveDurationMs(
+    wave: List<CardFlightUi>,
+    queuedFlightsAfterWave: Int,
+    behind: Boolean,
+): Long {
+    if (wave.isEmpty()) return 0L
+    val pace = if (behind) guestFlightPace(queuedFlightsAfterWave + wave.size) else 1f
+    val base = wave.maxOf { CardFlightTiming.baseDurationMs(it) }
+    return (base * pace).toLong().coerceAtLeast(60L)
 }
 
 /**

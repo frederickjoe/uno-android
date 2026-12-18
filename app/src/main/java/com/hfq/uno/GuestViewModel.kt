@@ -11,14 +11,13 @@ import com.hfq.uno.engine.UnoColor
 import com.hfq.uno.engine.UnoEvent
 import com.hfq.uno.net.Mp
 import com.hfq.uno.net.MpGuestBridge
-import com.hfq.uno.ui.CardFlightTiming
 import com.hfq.uno.ui.GameUi
 import com.hfq.uno.ui.PlayerUi
 import com.hfq.uno.ui.Screen
 import com.hfq.uno.ui.TableDisplay
 import com.hfq.uno.ui.formatEvent
 import com.hfq.uno.ui.gameUiFromSnapshot
-import com.hfq.uno.ui.guestFlightPace
+import com.hfq.uno.ui.guestWaveDurationMs
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.Job
@@ -191,14 +190,22 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     private suspend fun playFlightQueue() {
         while (display.hasQueuedFlights()) {
             // 连续的换牌合成一波同时播放；出牌/摸牌仍然一张一张排队。
-            val wave = display.nextWave()
+            val rawWave = display.nextWave()
+            val batchId = rawWave.firstOrNull()?.batchId ?: 0L
+            // 只有队列里已经排进了下一份快照的飞牌（真正掉队）才加速；
+            // 同一份快照里的多张罚抽、0 传牌的 PLAY+SWAP 波不是掉队，必须和房主同速。
+            val behind = display.hasQueuedBatchOtherThan(batchId)
+            val durationMs = guestWaveDurationMs(
+                wave = rawWave,
+                queuedFlightsAfterWave = display.queuedFlightCount(),
+                behind = behind,
+            )
+            // 动画时长和本波 delay 必须一致：否则加速时段里卡片还在中途就被清掉，看起来一卡一卡。
+            val wave = rawWave.map { it.copy(durationMs = durationMs) }
             display.onWaveStart(wave)
             animating = true
             render()
-            // 掉队加速：牌桌动作节奏略快于动画时长，队列不主动追平就会
-            // 越积越多，客人端张数被扣成 0、按钮永远被动画锁住。
-            val pace = guestFlightPace(display.queuedFlightCount() + wave.size)
-            delay((wave.maxOf { CardFlightTiming.durationMs(it) } * pace).toLong().coerceAtLeast(60L))
+            delay(durationMs)
             display.landWave(wave)
             render()
         }
