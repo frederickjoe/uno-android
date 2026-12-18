@@ -37,6 +37,7 @@ class TableDisplayTest {
         val oldTop = display.ui.topCard
         assertEquals(2, display.ui.myHand.size)
         assertEquals(2, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
 
         assertTrue(e.playCard(0, 0).ok)
         val parsed = snapshotUi(e)
@@ -51,6 +52,9 @@ class TableDisplayTest {
         assertEquals(1, display.ui.players.first { it.seat == 0 }.cardCount)
         assertEquals(oldTop, display.ui.previousTopCard)
         assertEquals(played, display.ui.topCard)
+        // 快照里 currentSeat 已经切到下一位（1），但出牌飞行完成前高亮框仍留在座位 0。
+        assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
+        assertFalse(display.ui.players.first { it.seat == 1 }.isTurn)
 
         val wave = display.nextWave()
         assertEquals(FlightKind.PLAY, wave.single().kind)
@@ -59,13 +63,19 @@ class TableDisplayTest {
         assertTrue(display.ui.animating)
         assertEquals(1, display.ui.myHand.size)
         assertEquals(1, display.ui.players.first { it.seat == 0 }.cardCount)
+        assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
+        assertFalse(display.ui.players.first { it.seat == 1 }.isTurn)
         display.landWave(wave)
         display.render(true)
         assertTrue(display.ui.flights.isEmpty())
+        assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
         display.finishPlayback()
         display.render(false)
         assertFalse(display.ui.animating)
         assertEquals(listOf(kept), display.ui.myHand)
+        // 飞牌动画真正播完后，高亮框才切到下一个座位。
+        assertFalse(display.ui.players.first { it.seat == 0 }.isTurn)
+        assertTrue(display.ui.players.first { it.seat == 1 }.isTurn)
     }
 
     @Test
@@ -246,6 +256,9 @@ class TableDisplayTest {
         display.onWaveStart(swapWave)
         display.render(true)
         assertEquals(listOf(red5, blue5), display.ui.myHand)
+        // 0 传牌整段动画（0 牌飞行 + 换牌飞行）期间高亮框一直留在出牌者座位 0。
+        assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
+        assertFalse(display.ui.players.first { it.seat == 1 }.isTurn)
         e.players.forEach { p ->
             assertEquals(0, display.ui.players.first { it.seat == p.seat }.cardCount)
         }
@@ -255,9 +268,12 @@ class TableDisplayTest {
         assertEquals(listOf(red9, blue9, green9), display.ui.myHand)
         assertEquals(3, display.ui.players.first { it.seat == 0 }.cardCount)
         assertEquals(2, display.ui.players.first { it.seat == 3 }.cardCount)
+        assertTrue(display.ui.players.first { it.seat == 0 }.isTurn)
         display.finishPlayback()
         display.render(false)
         assertEquals(listOf(red9, blue9, green9), display.ui.myHand)
+        assertFalse(display.ui.players.first { it.seat == 0 }.isTurn)
+        assertTrue(display.ui.players.first { it.seat == 1 }.isTurn)
     }
 
     @Test

@@ -26,6 +26,8 @@ class TableDisplay(var mySeat: Int = 0) {
     // 尚未落地的换牌（含正在飞的那一波）：用于显示换牌前张数/手牌并处理源座位清空。
     private val pendingSwaps = mutableListOf<CardFlightUi>()
     private var heldMyHand: List<UnoCard>? = null
+    // 动作起飞后快照里的 currentSeat 已经切到下一位；动画播完前高亮仍留在出牌者身上。
+    private var heldTurnSeat: Int? = null
     // 摸牌动画期间的临时显示：牌堆数字随着起飞逐张减少，迷你手牌等落地才逐个增加。
     private var visualDeckCount: Int? = null
     private var currentFlights: List<CardFlightUi> = emptyList()
@@ -47,6 +49,7 @@ class TableDisplay(var mySeat: Int = 0) {
         pendingMyDraws.clear()
         pendingSwaps.clear()
         heldMyHand = null
+        heldTurnSeat = null
         visualDeckCount = null
         currentFlights = emptyList()
         seenRound = -1
@@ -69,14 +72,17 @@ class TableDisplay(var mySeat: Int = 0) {
             pendingMyDraws.clear()
             pendingSwaps.clear()
             heldMyHand = null
+            heldTurnSeat = null
             visualDeckCount = null
             currentFlights = emptyList()
         }
-
         val previousDeck = ui.drawPileCount
         val previousBaseHand = base.myHand
         val previousDisplayedHand = ui.myHand
         val flights = flightsFromEvents(newEvents) { ++flightIdSeq }
+        if (sameRound && flights.isNotEmpty() && heldTurnSeat == null) {
+            heldTurnSeat = ui.currentSeat
+        }
         val drawFlights = flights.filter { it.kind == FlightKind.DRAW }
         if (drawFlights.isNotEmpty() && visualDeckCount == null) {
             // 快照给的是摸完后的牌堆数，这里先回到起飞前的数字，再逐张往下减。
@@ -155,6 +161,7 @@ class TableDisplay(var mySeat: Int = 0) {
             pendingMyDraws = pendingMyDraws,
             pendingSwaps = pendingSwaps,
             heldMyHand = heldMyHand,
+            heldTurnSeat = heldTurnSeat,
             visualDeckCount = visualDeckCount,
             currentFlights = currentFlights,
             queueEmpty = queue.isEmpty(),
@@ -214,6 +221,7 @@ class TableDisplay(var mySeat: Int = 0) {
         pendingMyDraws.clear()
         pendingSwaps.clear()
         heldMyHand = null
+        heldTurnSeat = null
         visualDeckCount = null
         if (base.players.firstOrNull { it.seat == mySeat }?.out == true) {
             base = base.copy(myHand = emptyList())
@@ -288,6 +296,7 @@ fun renderTableDisplay(
     pendingMyDraws: List<UnoCard>,
     pendingSwaps: List<CardFlightUi>,
     heldMyHand: List<UnoCard>?,
+    heldTurnSeat: Int?,
     visualDeckCount: Int?,
     currentFlights: List<CardFlightUi>,
     queueEmpty: Boolean,
@@ -307,22 +316,20 @@ fun renderTableDisplay(
             pendingSwapCounts[flight.seat] = flight.count
         }
     }
-    var players = base.players
-    if (pendingLands.isNotEmpty() || swapHiddenSeats.isNotEmpty() || pendingSwapCounts.isNotEmpty()) {
-        players = base.players.map { p ->
-            when {
-                p.seat in swapHiddenSeats -> p.copy(cardCount = 0)
-                p.seat in pendingSwapCounts -> p.copy(cardCount = pendingSwapCounts.getValue(p.seat))
-                else -> {
-                    val pending = pendingLands[p.seat] ?: 0
-                    if (pending > 0) {
-                        p.copy(cardCount = (p.cardCount - pending).coerceAtLeast(0))
-                    } else {
-                        p
-                    }
-                }
+    // 离场动作动画完成前，高亮框仍留在刚刚行动 / 正在行动的那个座位；
+    // 快照里的 currentSeat 已经切到下一位，不能提前把高亮框挪走。
+    val turnSeat = heldTurnSeat ?: base.currentSeat
+    val players = base.players.map { p ->
+        val counted = when {
+            p.seat in swapHiddenSeats -> p.copy(cardCount = 0)
+            p.seat in pendingSwapCounts -> p.copy(cardCount = pendingSwapCounts.getValue(p.seat))
+            else -> {
+                val pending = pendingLands[p.seat] ?: 0
+                if (pending > 0) p.copy(cardCount = (p.cardCount - pending).coerceAtLeast(0)) else p
             }
         }
+        val isTurn = p.seat == turnSeat
+        if (counted.isTurn != isTurn) counted.copy(isTurn = isTurn) else counted
     }
     val hand = when {
         heldMyHand != null -> heldMyHand
