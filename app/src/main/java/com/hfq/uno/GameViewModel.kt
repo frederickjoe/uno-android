@@ -588,8 +588,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 val byCard = flight.card?.let { card -> hand.indexOf(card) } ?: -1
                 if (byCard >= 0) hand.removeAt(byCard)
             }
-            ui = ui.copy(myHand = hand, playableIndices = emptySet())
+            // 打到只剩一张时中央 UNO 按钮立刻出现；引擎在 playCard 时已把
+            // calledUno 置回 false，这里直接问引擎要权威状态。
+            ui = ui.copy(myHand = hand, playableIndices = emptySet(), myUnoRequired = engineNeedsUnoCall())
         }
+    }
+
+    /** 引擎权威的「自己需要喊 UNO」；动画期间按钮的显隐以它为准，不看显示张数。 */
+    private fun engineNeedsUnoCall(): Boolean {
+        val e = engine ?: return false
+        return e.phase == RoundPhase.PLAYING && e.players.getOrNull(ui.mySeat)?.needsUnoCall == true
     }
 
     /**
@@ -600,6 +608,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         if (flight.kind != FlightKind.DRAW) return
         val finalDeck = engine?.drawCount ?: ui.drawPileCount
         ui = ui.copy(drawPileCount = nextDeckCount(ui.drawPileCount, finalDeck, drawsAfter))
+        if (flight.seat == ui.mySeat) {
+            // 自己被抢喊/罚抽摸牌时引擎已重置 calledUno 且张数 >1，
+            // 起飞瞬间就按引擎状态收掉中央 UNO 按钮，不等显示张数涨过 1。
+            ui = ui.copy(myUnoRequired = engineNeedsUnoCall())
+        }
     }
 
     /** 摸牌落到座位：该玩家的迷你手牌 +1；自己摸牌时底部的真实牌面也逐张补上。 */
@@ -622,7 +635,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             }.orEmpty()
             val missing = pendingDrawCards(engineHand, ui.myHand).firstOrNull()
             if (missing != null) {
-                ui = ui.copy(myHand = ui.myHand + missing)
+                ui = ui.copy(myHand = ui.myHand + missing, myUnoRequired = engineNeedsUnoCall())
             }
         }
     }
@@ -766,6 +779,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             busy = thinking || animationBusy,
             animating = animationBusy,
             flights = currentFlights,
+            // 引擎权威状态优先：快照解析值和引擎之间不可能有偏差，
+            // 被抢喊/罚抽后按钮立刻消失，打到剩一张时立刻出现。
+            myUnoRequired = engineNeedsUnoCall(),
             unoBurstId = unoBurstSeq,
             unoBurstSeat = unoBurstSeat,
             unoBurstCatch = unoBurstCatch,

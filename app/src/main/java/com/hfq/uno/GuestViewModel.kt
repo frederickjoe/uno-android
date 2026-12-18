@@ -20,6 +20,9 @@ import com.hfq.uno.ui.PlayerUi
 import com.hfq.uno.ui.Screen
 import com.hfq.uno.ui.flightsFromEvents
 import com.hfq.uno.ui.formatEvent
+import com.hfq.uno.ui.guestAnimationHand
+import com.hfq.uno.ui.hideNewGuestDraws
+import com.hfq.uno.ui.renderGuestDisplay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -188,22 +191,13 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         // No Mercy 摸到 25 张被淘汰时，快照里的 hand 已经清空（扣进了 setAsidePile），
         // 本人视角的 outHand 带着被扣下的整手牌；摸牌动画期间用它当大手牌基线，
         // 否则大手牌会一直停在摸牌前，等动画播完又突然清空。
-        val ownOut = parsed.players.firstOrNull { it.seat == mySeat }?.out == true
         val ownDrawPending = drawFlights.any { it.seat == mySeat } ||
             pendingMyDraws.isNotEmpty() ||
             flightQueue.any { it.kind == FlightKind.DRAW && it.seat == mySeat }
-        val animationHand = if (ownOut && ownDrawPending && parsed.outHand.isNotEmpty()) {
-            parsed.outHand
-        } else {
-            parsed.myHand
-        }
+        val animationHand = guestAnimationHand(parsed, mySeat, ownDrawPending)
         // 只藏起自己这次新摸到的牌；已经显示的和已经在等待队列里的都不重复藏。
         if (sameRound && drawFlights.any { it.seat == mySeat }) {
-            val known = (ui.myHand + pendingMyDraws).toMutableList()
-            animationHand.forEach { card ->
-                val at = known.indexOf(card)
-                if (at >= 0) known.removeAt(at) else pendingMyDraws += card
-            }
+            hideNewGuestDraws(ui.myHand, pendingMyDraws, animationHand)
         }
         flightQueue.addAll(flights)
         if (flightQueue.isEmpty() && flightJob == null) animating = false
@@ -220,41 +214,16 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     }
 
     private fun render() {
-        var players = baseUi.players
-        // 摸牌还没落地的张数先不显示，落地一张加一张。
-        if (pendingLands.isNotEmpty()) {
-            players = players.map {
-                val pending = pendingLands[it.seat] ?: 0
-                if (pending > 0) {
-                    it.copy(cardCount = (it.cardCount - pending).coerceAtLeast(0))
-                } else {
-                    it
-                }
-            }
-        }
-        // 换牌起飞时把源座位的迷你手牌清空，看起来就是头像框里的那叠牌飞了出去。
-        if (swapHiddenSeats.isNotEmpty()) {
-            players = players.map {
-                if (it.seat in swapHiddenSeats) it.copy(cardCount = 0) else it
-            }
-        }
-        var hand = baseUi.myHand
-        if (pendingMyDraws.isNotEmpty()) {
-            val remove = pendingMyDraws.toMutableList()
-            val kept = ArrayList<UnoCard>(baseUi.myHand.size)
-            baseUi.myHand.forEach { card ->
-                val at = remove.indexOf(card)
-                if (at >= 0) remove.removeAt(at) else kept += card
-            }
-            hand = kept
-        }
-        ui = baseUi.copy(
-            myHand = hand,
-            players = players,
-            drawPileCount = visualDeckCount ?: baseUi.drawPileCount,
-            toast = ui.toast,
+        ui = renderGuestDisplay(
+            base = baseUi,
+            pendingLands = pendingLands,
+            swapHiddenSeats = swapHiddenSeats,
+            pendingMyDraws = pendingMyDraws,
+            visualDeckCount = visualDeckCount,
+            currentFlights = currentFlights,
+            queueEmpty = flightQueue.isEmpty(),
             animating = animating,
-            flights = currentFlights,
+            toast = ui.toast,
         )
     }
 

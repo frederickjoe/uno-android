@@ -91,6 +91,12 @@ data class GameUi(
     val unoBurstSeat: Int = -1,
     /** true 表示这次特效是“抢喊 UNO”，文字和配色不同。 */
     val unoBurstCatch: Boolean = false,
+    /**
+     * 自己需要喊 UNO（快照原始状态：count==1 && !calledUno && !out）。
+     * 中央按钮必须用它，不能读 players 里的 cardCount——那个值在摸牌动画期间
+     * 被逐张调整过，被抢喊/罚抽后显示张数经过 1 时按钮会闪现甚至卡住。
+     */
+    val myUnoRequired: Boolean = false,
 ) {
     val myPlayer: PlayerUi? get() = players.firstOrNull { it.seat == mySeat }
     val noMercy: Boolean get() = config.mode == com.hfq.uno.engine.GameMode.NO_MERCY
@@ -98,7 +104,7 @@ data class GameUi(
     val hasChoicePending: Boolean get() = pendingSwapSeat == mySeat || rouletteSeat == mySeat
     val isMyTurn: Boolean
         get() = currentSeat == mySeat && !roundOver && challenge == null && !hasChoicePending
-    val needsMyUnoCall: Boolean get() = myPlayer?.needsUnoCall == true && !roundOver
+    val needsMyUnoCall: Boolean get() = myUnoRequired && !roundOver
     val canDraw: Boolean get() = isMyTurn && afterDrawSeat != mySeat && !animating
     /** 当前玩家需要接住的累计罚抽。 */
     val penaltyPending: Boolean get() = pendingDraw > 0
@@ -221,6 +227,11 @@ fun gameUiFromSnapshot(
     }
     val phase = runCatching { RoundPhase.valueOf(obj.optString("phase")) }
         .getOrDefault(RoundPhase.ROUND_OVER)
+    // 中央 UNO 按钮用快照原始状态判定，绝不能用动画期间被逐张调整的显示张数：
+    // 被抢喊/罚抽后（calledUno 已被引擎重置）显示张数从 1 涨回去的瞬间按钮会闪现。
+    val myUnoRequired = players.firstOrNull { it.seat == mySeat }?.let { p ->
+        phase == RoundPhase.PLAYING && p.cardCount == 1 && !p.calledUno && !p.out
+    } ?: false
     return GameUi(
         screen = Screen.GAME,
         config = config,
@@ -248,6 +259,7 @@ fun gameUiFromSnapshot(
         roundOver = phase == RoundPhase.ROUND_OVER,
         winnerSeat = obj.optInt("winnerSeat", -1),
         rawEvents = events,
+        myUnoRequired = myUnoRequired,
         multiplayer = multiplayer,
         guest = guest,
     )

@@ -89,8 +89,40 @@ class GameUiSnapshotTest {
     }
 
     @Test
-    fun challengeLocksAllHandCards() {
-        val e = UnoEngine(UnoConfig(playerCount = 3), seed = 12L)
+    fun unoButtonFollowsRawSnapshotState() {
+        val e = UnoEngine(UnoConfig(playerCount = 3), seed = 21L)
+        e.startRound()
+        // 自己被发到只剩一张且没喊 UNO：按钮必须出现。
+        e.players[1].hand.clear()
+        e.players[1].hand += UnoCard(e.currentColor, UnoType.NUMBER, 3)
+        e.players[1].calledUno = false
+        val atOne = gameUiFromSnapshot(e.snapshot(1), mySeat = 1, multiplayer = true, guest = true)
+        assertTrue(atOne.myUnoRequired)
+        assertTrue(atOne.needsMyUnoCall)
+
+        // 被抢喊罚抽两张后（calledUno 重置、张数回到 3）：快照原始状态必须让按钮立刻消失，
+        // 即使摸牌动画期间显示张数会经过 1。
+        e.catchUno(2, 1)
+        assertEquals(3, e.players[1].cardCount)
+        val caught = gameUiFromSnapshot(e.snapshot(1), mySeat = 1, multiplayer = true, guest = true)
+        assertFalse(caught.myUnoRequired)
+        assertFalse(caught.needsMyUnoCall)
+
+        // 喊过 UNO（或 6.5 秒自动安全）后按钮不出现。
+        e.players[1].hand.clear()
+        e.players[1].hand += UnoCard(e.currentColor, UnoType.NUMBER, 3)
+        e.players[1].calledUno = true
+        val safe = gameUiFromSnapshot(e.snapshot(1), mySeat = 1, multiplayer = true, guest = true)
+        assertFalse(safe.needsMyUnoCall)
+
+        // 已淘汰玩家（count=0、out=true）永远不出现按钮。
+        e.players[1].out = true
+        val out = gameUiFromSnapshot(e.snapshot(1), mySeat = 1, multiplayer = true, guest = true)
+        assertFalse(out.needsMyUnoCall)
+    }
+
+    @Test
+    fun challengeLocksAllHandCards() {        val e = UnoEngine(UnoConfig(playerCount = 3), seed = 12L)
         e.startRound()
         e.players[0].hand.clear()
         e.players[0].hand += UnoCard(UnoColor.WILD, UnoType.WILD_DRAW_FOUR)
