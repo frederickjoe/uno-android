@@ -357,18 +357,26 @@ fun GameScreen(
 
     BackHandler { showLeaveConfirm = true }
 
-    val playable = remember(ui.myHand, ui.playableIndices, ui.afterDrawSeat, ui.mySeat, ui.afterDrawCardIndex, ui.isMyTurn) {
+    val playable = remember(
+        ui.myHand,
+        ui.playableIndices,
+        ui.afterDrawSeat,
+        ui.mySeat,
+        ui.afterDrawCardIndex,
+        ui.isMyTurn,
+        ui.animating,
+    ) {
         when {
-            // +4 挑战 / 7 换牌 / 颜色轮盘 / 别人的回合：所有手牌都不可选。
-            !ui.isMyTurn -> emptySet()
+            // 动画播放中 / +4 挑战 / 7 换牌 / 颜色轮盘 / 别人的回合：所有手牌都不可选。
+            ui.animating || !ui.isMyTurn -> emptySet()
             ui.afterDrawSeat == ui.mySeat ->
                 if (ui.afterDrawCardIndex in ui.myHand.indices) setOf(ui.afterDrawCardIndex) else emptySet()
             else -> ui.playableIndices
         }
     }
-    // 失去操作权（比如弹出 +4 挑战）时清掉之前选中的牌和待选颜色状态。
-    LaunchedEffect(ui.isMyTurn, ui.myHand) {
-        if (!ui.isMyTurn) {
+    // 失去操作权（比如弹出 +4 挑战）或动画播放中清掉之前选中的牌和待选颜色状态。
+    LaunchedEffect(ui.isMyTurn, ui.myHand, ui.animating) {
+        if (ui.animating || !ui.isMyTurn) {
             selectedIndex = -1
             wildIndex = null
         } else {
@@ -813,7 +821,7 @@ private fun SeatRing(
     val geometry = ringGeometry(containerWidth, containerHeight)
     val turnTotalMs = ui.config.turnSeconds.coerceIn(5, 60) * 1000L
     val showTurnTimer = ui.multiplayer && !ui.roundOver && ui.challenge == null
-    val swapChoosing = ui.pendingSwapSeat == ui.mySeat && !ui.roundOver
+    val swapChoosing = ui.pendingSwapSeat == ui.mySeat && !ui.roundOver && !ui.animating
     ui.players.forEach { player ->
         val (centerX, centerY) = seatCenter(ui, containerWidth, containerHeight, player.seat)
         val swapSelectable = swapChoosing && !player.isMe && !player.out
@@ -1875,7 +1883,7 @@ private fun MyArea(
             contentAlignment = Alignment.Center,
         ) {
             val myChallenge = ui.challenge?.takeIf { it.targetSeat == ui.mySeat }
-            if (myChallenge != null && !ui.roundOver) {
+            if (myChallenge != null && !ui.roundOver && !ui.animating) {
                 // 收到 +4：接受/挑战按钮放在手牌下方的固定动作区，
                 // 和轮盘选色一样不挡手牌、不挡牌桌。
                 Row(
@@ -1896,7 +1904,7 @@ private fun MyArea(
                         onClick = { onRespondChallenge(true) },
                     )
                 }
-            } else if (ui.rouletteSeat == ui.mySeat && !ui.roundOver) {
+            } else if (ui.rouletteSeat == ui.mySeat && !ui.roundOver && !ui.animating) {
                 // 颜色轮盘：选色按钮放在动作区，正好在手牌下面，
                 // 手牌完全可见，又不会像底部大面板那样把牌桌挡住。
                 Row(
@@ -1912,7 +1920,7 @@ private fun MyArea(
                         )
                     }
                 }
-            } else if (wildColorPending && !ui.roundOver) {
+            } else if (wildColorPending && !ui.roundOver && !ui.animating) {
                 // 万能牌换色：和颜色轮盘一样直接在手牌下方动作区选色，不再弹 modal。
                 Row(
                     Modifier.fillMaxWidth(),

@@ -134,18 +134,25 @@ class GuestMultiplayerSimTest {
         assertEquals(25, e.players[guest].outHand.size)
         assertFalse(e.phase == RoundPhase.ROUND_OVER)
         sim.onState()
-        // 快照里 hand 已清空、只有本人带 outHand：动画期间大手牌以 outHand 为基线逐张补。
+        // 快照里 hand 已清空、只有本人带 outHand：动画期间大手牌以 outHand 为基线逐张补，
+        // 淘汰印章等动画播完才出现，张数随飞牌落地增长。
         assertFalse(sim.ui.roundOver)
         assertEquals(23, sim.ui.myHand.size)
-        assertEquals(0, sim.countOf(guest))
+        assertEquals(23, sim.countOf(guest))
+        assertFalse(sim.ui.players.first { it.seat == guest }.out)
         sim.advance()
         assertEquals(24, sim.ui.myHand.size)
+        assertEquals(24, sim.countOf(guest))
+        assertFalse(sim.ui.players.first { it.seat == guest }.out)
         sim.advance()
         assertEquals(25, sim.ui.myHand.size)
+        assertEquals(25, sim.countOf(guest))
+        assertFalse(sim.ui.players.first { it.seat == guest }.out)
         sim.drainAll()
         // 播空收尾：被淘汰的大手牌收走，只留头像上的淘汰标记。
         assertTrue(sim.ui.myHand.isEmpty())
         assertEquals(0, sim.countOf(guest))
+        assertTrue(sim.ui.players.first { it.seat == guest }.out)
         assertFalse(sim.ui.roundOver)
     }
 

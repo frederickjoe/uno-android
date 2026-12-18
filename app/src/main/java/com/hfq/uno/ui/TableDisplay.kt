@@ -1,7 +1,11 @@
 package com.hfq.uno.ui
 
 import com.hfq.uno.engine.UnoCard
+import com.hfq.uno.engine.UnoColor
 import com.hfq.uno.engine.UnoEvent
+
+/** No Mercy 手牌达到这个数量即淘汰。 */
+private const val NO_MERCY_ELIMINATION_COUNT = 25
 
 /**
  * 房主（单机）和客人共用的牌桌显示合成：
@@ -30,6 +34,14 @@ class TableDisplay(var mySeat: Int = 0) {
     private var heldTurnSeat: Int? = null
     // 牌堆下方的状态文字和最新日志：动画播放期间保持上一帧快照，播完才切到最新状态。
     private var heldTableText: TableTextUi? = null
+    // 其他界面状态也整段动画播完再提交：淘汰状态、获胜数、方向、当前颜色（轮盘选色例外，立即生效）。
+    private var heldOutSeats: Set<Int>? = null
+    private var heldRoundWins: Map<Int, Int>? = null
+    private var heldDirection: Int? = null
+    private var heldCurrentColor: UnoColor? = null
+    // 弃同色：功能牌飞出期间，被同色弃掉的牌暂时还留在手牌/张数里，播完再一起消失。
+    private var heldDiscardAllSeat: Int? = null
+    private var heldDiscardAllCount: Int = 0
     // 摸牌动画期间的临时显示：牌堆数字随着起飞逐张减少，迷你手牌等落地才逐个增加。
     private var visualDeckCount: Int? = null
     private var currentFlights: List<CardFlightUi> = emptyList()
@@ -57,6 +69,12 @@ class TableDisplay(var mySeat: Int = 0) {
         heldMyHand = null
         heldTurnSeat = null
         heldTableText = null
+        heldOutSeats = null
+        heldRoundWins = null
+        heldDirection = null
+        heldCurrentColor = null
+        heldDiscardAllSeat = null
+        heldDiscardAllCount = 0
         visualDeckCount = null
         currentFlights = emptyList()
         seenRound = -1
@@ -81,6 +99,12 @@ class TableDisplay(var mySeat: Int = 0) {
             heldMyHand = null
             heldTurnSeat = null
             heldTableText = null
+            heldOutSeats = null
+            heldRoundWins = null
+            heldDirection = null
+            heldCurrentColor = null
+            heldDiscardAllSeat = null
+            heldDiscardAllCount = 0
             visualDeckCount = null
             currentFlights = emptyList()
         }
@@ -94,8 +118,21 @@ class TableDisplay(var mySeat: Int = 0) {
             val batchId = ++flightBatchSeq
             rawFlights.map { it.copy(batchId = batchId) }
         }
+        val immediateRouletteColor = newEvents.any { it is UnoEvent.RouletteResult }
+        val discardAllEvent = newEvents.filterIsInstance<UnoEvent.DiscardedAll>().lastOrNull()
         if (sameRound && flights.isNotEmpty() && heldTurnSeat == null) {
             heldTurnSeat = ui.currentSeat
+            heldOutSeats = ui.players.filter { it.out }.map { it.seat }.toSet()
+            heldRoundWins = ui.players.associate { it.seat to it.roundWins }
+            heldDirection = ui.direction
+            // 颜色轮盘选色是例外：颜色在抽牌动画开始前立即切过去。
+            heldCurrentColor = if (immediateRouletteColor) null else ui.currentColor
+            if (discardAllEvent != null && discardAllEvent.count > 0) {
+                heldDiscardAllSeat = discardAllEvent.seat
+                heldDiscardAllCount = discardAllEvent.count
+            }
+        } else if (immediateRouletteColor && heldTurnSeat != null) {
+            heldCurrentColor = parsed.currentColor
         }
         val drawFlights = flights.filter { it.kind == FlightKind.DRAW }
         if (drawFlights.isNotEmpty() && visualDeckCount == null) {
@@ -114,7 +151,8 @@ class TableDisplay(var mySeat: Int = 0) {
         pendingSwaps.addAll(swapFlights)
         val myPlayer = parsed.players.firstOrNull { it.seat == mySeat }
         val mySwapAdded = swapFlights.any { it.seat == mySeat || it.toSeat == mySeat }
-        if (sameRound && mySwapAdded && heldMyHand == null && myPlayer?.out != true) {
+        val myDiscardAll = discardAllEvent?.seat == mySeat && (discardAllEvent.count > 0)
+        if (sameRound && (mySwapAdded || myDiscardAll) && heldMyHand == null && myPlayer?.out != true) {
             // 换牌落地前保留自己的旧手牌，避免 0 牌还在飞时手牌已经换完。
             // 同一份快照里打出的牌（例如触发 0 传牌的那张 0）已经在起飞瞬间移出手牌。
             val held = previousDisplayedHand.toMutableList()
@@ -183,6 +221,12 @@ class TableDisplay(var mySeat: Int = 0) {
             pendingSwaps = pendingSwaps,
             heldMyHand = heldMyHand,
             heldTurnSeat = heldTurnSeat,
+            heldOutSeats = heldOutSeats,
+            heldRoundWins = heldRoundWins,
+            heldDirection = heldDirection,
+            heldCurrentColor = heldCurrentColor,
+            heldDiscardAllSeat = heldDiscardAllSeat,
+            heldDiscardAllCount = heldDiscardAllCount,
             visualDeckCount = visualDeckCount,
             currentFlights = currentFlights,
             queueEmpty = queue.isEmpty(),
@@ -245,6 +289,12 @@ class TableDisplay(var mySeat: Int = 0) {
         heldMyHand = null
         heldTurnSeat = null
         heldTableText = null
+        heldOutSeats = null
+        heldRoundWins = null
+        heldDirection = null
+        heldCurrentColor = null
+        heldDiscardAllSeat = null
+        heldDiscardAllCount = 0
         visualDeckCount = null
         if (base.players.firstOrNull { it.seat == mySeat }?.out == true) {
             base = base.copy(myHand = emptyList())
@@ -335,6 +385,12 @@ fun renderTableDisplay(
     pendingSwaps: List<CardFlightUi>,
     heldMyHand: List<UnoCard>?,
     heldTurnSeat: Int?,
+    heldOutSeats: Set<Int>?,
+    heldRoundWins: Map<Int, Int>?,
+    heldDirection: Int?,
+    heldCurrentColor: UnoColor?,
+    heldDiscardAllSeat: Int?,
+    heldDiscardAllCount: Int,
     visualDeckCount: Int?,
     currentFlights: List<CardFlightUi>,
     queueEmpty: Boolean,
@@ -359,29 +415,60 @@ fun renderTableDisplay(
     // 快照里的 currentSeat 已经切到下一位，不能提前把高亮框挪走。
     val turnSeat = heldTurnSeat ?: base.currentSeat
     val players = base.players.map { p ->
-        val counted = when {
-            p.seat in swapHiddenSeats -> p.copy(cardCount = 0)
-            p.seat in pendingSwapCounts -> p.copy(cardCount = pendingSwapCounts.getValue(p.seat))
-            else -> {
-                val pending = pendingLands[p.seat] ?: 0
-                if (pending > 0) p.copy(cardCount = (p.cardCount - pending).coerceAtLeast(0)) else p
+        val baseOut = p.out
+        // 本次动画期间刚达到 25 张被淘汰的玩家：印章先不出现，张数随着摸牌落地
+        // 从旧张数逐张涨到 25；整段动画播完由 finishPlayback 清除投影后再盖印章。
+        val hiddenNewOut = baseOut && heldOutSeats != null && p.seat !in heldOutSeats
+        val pending = pendingLands[p.seat] ?: 0
+        val count = when {
+            hiddenNewOut -> {
+                val limit = if (p.seat == base.mySeat && base.outHand.isNotEmpty()) {
+                    base.outHand.size
+                } else {
+                    NO_MERCY_ELIMINATION_COUNT
+                }
+                (limit - pending).coerceAtLeast(0)
             }
+            p.seat in swapHiddenSeats -> 0
+            p.seat in pendingSwapCounts -> pendingSwapCounts.getValue(p.seat)
+            pending > 0 -> (p.cardCount - pending).coerceAtLeast(0)
+            else -> p.cardCount
         }
+        val out = heldOutSeats?.contains(p.seat) ?: baseOut
         val isTurn = p.seat == turnSeat
-        if (counted.isTurn != isTurn) counted.copy(isTurn = isTurn) else counted
+        val roundWins = heldRoundWins?.get(p.seat) ?: p.roundWins
+        val displayCount = if (p.seat == heldDiscardAllSeat && heldDiscardAllCount > 0 && !hiddenNewOut) {
+            count + heldDiscardAllCount
+        } else {
+            count
+        }
+        if (displayCount != p.cardCount || out != p.out || isTurn != p.isTurn || roundWins != p.roundWins) {
+            p.copy(
+                cardCount = displayCount,
+                out = out,
+                isTurn = isTurn,
+                roundWins = roundWins,
+            )
+        } else {
+            p
+        }
     }
     val hand = when {
         heldMyHand != null -> heldMyHand
         pendingMyDraws.isNotEmpty() -> hidePendingDraws(base.myHand, pendingMyDraws)
         else -> base.myHand
     }
+    val animationActive = animating || !queueEmpty || currentFlights.isNotEmpty()
     return base.copy(
         myHand = hand,
         players = players,
+        playableIndices = if (animationActive) emptySet() else base.playableIndices,
+        currentColor = heldCurrentColor ?: base.currentColor,
+        direction = heldDirection ?: base.direction,
         drawPileCount = visualDeckCount ?: base.drawPileCount,
         // 回合结束时（最后一人被淘汰/有人打空手牌）快照里的 roundOver 立即为真，
-        // 但摸牌/出牌/换牌动画还在排队：面板等动画播完再出现，否则全屏结算会盖住收尾动画。
-        roundOver = base.roundOver && queueEmpty && currentFlights.isEmpty(),
+        // 但动作动画还没收尾（heldTurnSeat 还在）：面板等整段动画播完再出现。
+        roundOver = base.roundOver && queueEmpty && currentFlights.isEmpty() && heldTurnSeat == null,
         toast = toast,
         animating = animating,
         flights = currentFlights,
