@@ -37,6 +37,11 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     var ui by mutableStateOf(GameUi())
         private set
 
+    // debug 联调日志开关（debug 包才输出飞牌积压，配合 HostSimulatorTest 用）。
+    private val isDebugBuild = runCatching {
+        (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }.getOrDefault(false)
+
     private val mp = Mp.get(app)
     private var mySeat = 0
     private var baseUi = GameUi()
@@ -53,6 +58,9 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     private var flightIdSeq = 0L
     private var seenRound = -1
     private var seenEventTotal = 0
+
+    /** 最近一份快照的序号：上行动作带上它，房主用来丢弃上一状态里点出来的迟到动作。 */
+    private var seenSeq = 0L
     private var unoBurstSeq = 0L
     private var unoBurstSeat = -1
     private var unoBurstCatch = false
@@ -134,6 +142,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         if (ui.screen != Screen.GAME) return
         val obj = runCatching { JSONObject(snapshot) }.getOrNull() ?: return
         val parsed = gameUiFromSnapshot(obj, mySeat, multiplayer = true, guest = true)
+        seenSeq = obj.optLong("seq", seenSeq)
         val firstSnapshot = seenRound < 0
         val total = obj.optInt("eventTotal", parsed.rawEvents.size)
         val newCount = if (parsed.roundNumber == seenRound) {
@@ -202,6 +211,10 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         }
         flightQueue.addAll(flights)
         if (flightQueue.isEmpty() && flightJob == null) animating = false
+        // debug 联调：直接量客人端飞牌积压，配合 HostSimulatorTest 诊断掉队。
+        if (isDebugBuild) {
+            android.util.Log.d("UnoMp", "guest queue=${flightQueue.size} animating=$animating flights=${flights.size}")
+        }
         baseUi = parsed.copy(
             myHand = animationHand,
             log = sessionLog.toList(),
@@ -229,59 +242,69 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     }
 
     private fun startFlightJob() {
-        if (flightJob != null) return
-        flightJob = viewModelScope.launch {
-            while (flightQueue.isNotEmpty()) {
-                // 连续的换牌合成一波同时播放；出牌/摸牌仍然一张一张排队。
-                val wave = mutableListOf(flightQueue.removeFirst())
-                if (wave[0].kind == FlightKind.SWAP) {
-                    while (flightQueue.isNotEmpty() && flightQueue.first().kind == FlightKind.SWAP) {
-                        wave += flightQueue.removeFirst()
-                    }
-                }
-                currentFlights = wave
-                swapHiddenSeats = wave.filter { it.kind == FlightKind.SWAP }.map { it.seat }.toSet()
-                if (wave.any { it.kind == FlightKind.DRAW }) {
-                    // 牌从牌堆起飞，数字先减 1；显示到 0 还有牌飞说明洗过牌，跳到新牌堆数。
-                    val drawsAfter = flightQueue.count { it.kind == FlightKind.DRAW }
-                    visualDeckCount = nextDeckCount(
-                        current = visualDeckCount ?: baseUi.drawPileCount,
-                        finalDeck = baseUi.drawPileCount,
-                        drawsAfter = drawsAfter,
-                    )
-                }
-                animating = true
-                render()
-                // 掉队加速：牌桌动作节奏略快于动画时长，队列不主动追平就会
-                // 越积越多，客人端张数被扣成 0、按钮永远被动画锁住。
-                val pace = guestFlightPace(flightQueue.size + wave.size)
-                delay((wave.maxOf { CardFlightTiming.durationMs(it) } * pace).toLong().coerceAtLeast(60L))
-                val draws = wave.filter { it.kind == FlightKind.DRAW }
-                if (draws.isNotEmpty()) {
-                    // 牌落到座位，迷你手牌才 +1；自己摸的牌同时在大牌里露出来。
-                    draws.forEach { flight ->
-                        val pending = pendingLands[flight.seat] ?: 0
-                        if (pending > 0) pendingLands[flight.seat] = pending - 1
-                        if (flight.seat == mySeat && pendingMyDraws.isNotEmpty()) {
-                            pendingMyDraws.removeAt(0)
-                        }
-                    }
-                    render()
-                }
-            }
-            swapHiddenSeats = emptySet()
-            currentFlights = emptyList()
-            animating = false
-            visualDeckCount = null
-            pendingLands.clear()
-            pendingMyDraws.clear()
-            // 被淘汰玩家的大手牌只在逐张摸牌动画期间保留，播完后恢复为空。
-            if (baseUi.players.firstOrNull { it.seat == mySeat }?.out == true) {
-                baseUi = baseUi.copy(myHand = emptyList())
-            }
-            render()
-            flightJob = null
+        // 只认「还活着」的 Job：Dispatchers.Main.immediate 下协程体可能同步跑完，
+        // 字段里会残留一个已完成的 Job，按 != null 判断会让播放彻底停摆。
+        if (flightJob?.isActive == true) return
+        // LAZY + 先赋值再 start：否则体内的 flightJob = null 会被外层赋值覆盖，
+        // 又变回一个“看似在播”的已完成 Job（队列只增不减、摸牌动画永远不出）。
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            playFlightQueue()
         }
+        flightJob = job
+        job.start()
+    }
+
+    private suspend fun playFlightQueue() {
+        while (flightQueue.isNotEmpty()) {
+            // 连续的换牌合成一波同时播放；出牌/摸牌仍然一张一张排队。
+            val wave = mutableListOf(flightQueue.removeFirst())
+            if (wave[0].kind == FlightKind.SWAP) {
+                while (flightQueue.isNotEmpty() && flightQueue.first().kind == FlightKind.SWAP) {
+                    wave += flightQueue.removeFirst()
+                }
+            }
+            currentFlights = wave
+            swapHiddenSeats = wave.filter { it.kind == FlightKind.SWAP }.map { it.seat }.toSet()
+            if (wave.any { it.kind == FlightKind.DRAW }) {
+                // 牌从牌堆起飞，数字先减 1；显示到 0 还有牌飞说明洗过牌，跳到新牌堆数。
+                val drawsAfter = flightQueue.count { it.kind == FlightKind.DRAW }
+                visualDeckCount = nextDeckCount(
+                    current = visualDeckCount ?: baseUi.drawPileCount,
+                    finalDeck = baseUi.drawPileCount,
+                    drawsAfter = drawsAfter,
+                )
+            }
+            animating = true
+            render()
+            // 掉队加速：牌桌动作节奏略快于动画时长，队列不主动追平就会
+            // 越积越多，客人端张数被扣成 0、按钮永远被动画锁住。
+            val pace = guestFlightPace(flightQueue.size + wave.size)
+            delay((wave.maxOf { CardFlightTiming.durationMs(it) } * pace).toLong().coerceAtLeast(60L))
+            val draws = wave.filter { it.kind == FlightKind.DRAW }
+            if (draws.isNotEmpty()) {
+                // 牌落到座位，迷你手牌才 +1；自己摸的牌同时在大牌里露出来。
+                draws.forEach { flight ->
+                    val pending = pendingLands[flight.seat] ?: 0
+                    if (pending > 0) pendingLands[flight.seat] = pending - 1
+                    if (flight.seat == mySeat && pendingMyDraws.isNotEmpty()) {
+                        pendingMyDraws.removeAt(0)
+                    }
+                }
+                render()
+            }
+        }
+        swapHiddenSeats = emptySet()
+        currentFlights = emptyList()
+        animating = false
+        visualDeckCount = null
+        pendingLands.clear()
+        pendingMyDraws.clear()
+        // 被淘汰玩家的大手牌只在逐张摸牌动画期间保留，播完后恢复为空。
+        if (baseUi.players.firstOrNull { it.seat == mySeat }?.out == true) {
+            baseUi = baseUi.copy(myHand = emptyList())
+        }
+        render()
+        flightJob = null
     }
 
     override fun onKicked(reason: String) {
@@ -301,19 +324,19 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
 
     fun playCard(index: Int, color: UnoColor? = null) {
         if (animating) return
-        if (!mp.guestPlay(index, color?.name)) {
+        if (!mp.guestPlay(index, color?.name, seenSeq)) {
             ui = ui.copy(toast = com.hfq.uno.i18n.tr(R.string.net_disconnected))
         }
     }
 
     fun drawCard() {
         if (animating) return
-        mp.guestDraw()
+        mp.guestDraw(seenSeq)
     }
 
     fun pass() {
         if (animating) return
-        mp.guestPass()
+        mp.guestPass(seenSeq)
     }
 
     fun callUno() {
@@ -332,26 +355,26 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         baseUi = baseUi.copy(challenge = null)
         animating = true
         render()
-        mp.guestChallenge(accept = !challengeIt)
+        mp.guestChallenge(accept = !challengeIt, seq = seenSeq)
     }
 
     /** No Mercy：出 7 后选择换牌对象。上行动画期间也放行，合法性由房主校验。 */
     fun chooseSwapTarget(targetSeat: Int) {
         baseUi = baseUi.copy(pendingSwapSeat = -1)
         render()
-        mp.guestSwapTarget(targetSeat)
+        mp.guestSwapTarget(targetSeat, seenSeq)
     }
 
     /** No Mercy：颜色轮盘选择颜色。同换牌，动画期间也放行。 */
     fun chooseRouletteColor(color: UnoColor) {
         baseUi = baseUi.copy(rouletteSeat = -1)
         render()
-        mp.guestRoulette(color.name)
+        mp.guestRoulette(color.name, seenSeq)
     }
 
     fun nextRound() {
         if (animating) return
-        mp.guestNextRound()
+        mp.guestNextRound(seenSeq)
     }
 
     fun leave() {

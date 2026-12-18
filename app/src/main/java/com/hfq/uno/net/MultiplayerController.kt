@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,14 +45,14 @@ data class RemoteHuman(
 
 interface MpHostBridge {
     fun startMpGame(config: com.hfq.uno.engine.UnoConfig, humans: List<RemoteHuman>)
-    fun applyRemotePlay(seat: Int, cardIndex: Int, color: UnoColor?)
-    fun applyRemoteDraw(seat: Int)
-    fun applyRemotePass(seat: Int)
+    fun applyRemotePlay(seat: Int, cardIndex: Int, color: UnoColor?, seq: Long)
+    fun applyRemoteDraw(seat: Int, seq: Long)
+    fun applyRemotePass(seat: Int, seq: Long)
     fun applyRemoteUno(seat: Int, targetSeat: Int)
-    fun applyRemoteChallenge(seat: Int, accept: Boolean)
-    fun applyRemoteSwap(seat: Int, targetSeat: Int)
-    fun applyRemoteRoulette(seat: Int, color: UnoColor)
-    fun remoteNextRound()
+    fun applyRemoteChallenge(seat: Int, accept: Boolean, seq: Long)
+    fun applyRemoteSwap(seat: Int, targetSeat: Int, seq: Long)
+    fun applyRemoteRoulette(seat: Int, color: UnoColor, seq: Long)
+    fun remoteNextRound(seat: Int, seq: Long)
     fun remoteLeft(seat: Int)
 }
 
@@ -61,6 +62,32 @@ interface MpGuestBridge {
     fun onStartGame(seat: Int, config: JSONObject, players: JSONArray)
     fun onState(snapshot: String)
     fun onKicked(reason: String)
+}
+
+/**
+ * 把一条客人上行消息落到房主桥。
+ * 生产（MultiplayerController）和本机联调（HostSimulatorTest）共用这一份分发逻辑。
+ */
+fun dispatchHostAction(bridge: MpHostBridge, seat: Int, msg: JSONObject) {
+    val seq = msg.optLong("seq", 0L)
+    when (Protocol.typeOf(msg)) {
+        Protocol.TYPE_PLAY -> {
+            val color = msg.optString("color").takeIf { it.isNotBlank() }
+                ?.let(UnoColor::fromName)
+            bridge.applyRemotePlay(seat, msg.optInt("index", -1), color, seq)
+        }
+
+        Protocol.TYPE_DRAW -> bridge.applyRemoteDraw(seat, seq)
+        Protocol.TYPE_PASS -> bridge.applyRemotePass(seat, seq)
+        Protocol.TYPE_UNO -> bridge.applyRemoteUno(seat, msg.optInt("target", -1))
+        Protocol.TYPE_CHALLENGE -> bridge.applyRemoteChallenge(seat, msg.optBoolean("accept", true), seq)
+        Protocol.TYPE_SWAP -> bridge.applyRemoteSwap(seat, msg.optInt("target", -1), seq)
+        Protocol.TYPE_ROULETTE -> {
+            val color = UnoColor.fromName(msg.optString("color"))
+            if (!color.isWild) bridge.applyRemoteRoulette(seat, color, seq)
+        }
+        Protocol.TYPE_NEXT_ROUND -> bridge.remoteNextRound(seat, seq)
+    }
 }
 
 /**
@@ -114,6 +141,25 @@ class MultiplayerController(private val appContext: Context) {
     private var nextGuestSeat = 1
     /** 开局时把连接座位映射到压紧后的游戏座位。 */
     private var gameGuests: List<RemoteHuman> = emptyList()
+
+    /**
+     * 单条出站队列：快照必须按生成顺序送达。
+     * 每条状态在调用方线程（主线程）同步生成，再按 FIFO 写入，避免并发 IO 抢写乱序，
+     * 也避免在 IO 线程上读引擎状态（引擎只在主线程改）。
+     */
+    private val outbox = Channel<Pair<Int, String>>(Channel.UNLIMITED)
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            for ((seat, message) in outbox) {
+                server?.send(seat, message)
+            }
+        }
+    }
+
+    private fun sendToGuest(seat: Int, message: String) {
+        outbox.trySend(seat to message)
+    }
 
     fun showError(msg: String) {
         _error.value = msg
@@ -258,25 +304,7 @@ class MultiplayerController(private val appContext: Context) {
 
     private fun handleClientMessage(connectionSeat: Int, msg: JSONObject) {
         val bridge = hostBridge ?: return
-        val seat = gameSeatOf(connectionSeat)
-        when (Protocol.typeOf(msg)) {
-            Protocol.TYPE_PLAY -> {
-                val color = msg.optString("color").takeIf { it.isNotBlank() }
-                    ?.let(UnoColor::fromName)
-                bridge.applyRemotePlay(seat, msg.optInt("index", -1), color)
-            }
-
-            Protocol.TYPE_DRAW -> bridge.applyRemoteDraw(seat)
-            Protocol.TYPE_PASS -> bridge.applyRemotePass(seat)
-            Protocol.TYPE_UNO -> bridge.applyRemoteUno(seat, msg.optInt("target", -1))
-            Protocol.TYPE_CHALLENGE -> bridge.applyRemoteChallenge(seat, msg.optBoolean("accept", true))
-            Protocol.TYPE_SWAP -> bridge.applyRemoteSwap(seat, msg.optInt("target", -1))
-            Protocol.TYPE_ROULETTE -> {
-                val color = UnoColor.fromName(msg.optString("color"))
-                if (!color.isWild) bridge.applyRemoteRoulette(seat, color)
-            }
-            Protocol.TYPE_NEXT_ROUND -> bridge.remoteNextRound()
-        }
+        dispatchHostAction(bridge, gameSeatOf(connectionSeat), msg)
     }
 
     private fun handleGuestDisconnected(seat: Int) {
@@ -364,7 +392,7 @@ class MultiplayerController(private val appContext: Context) {
         scope.launch(Dispatchers.IO) {
             humans.forEach { h ->
                 if (epoch != roomEpoch) return@launch
-                server?.send(h.connectionSeat, Protocol.start(h.seat, configJson, playersJson))
+                sendToGuest(h.connectionSeat, Protocol.start(h.seat, configJson, playersJson))
             }
             scope.launch(Dispatchers.Main) {
                 if (epoch != roomEpoch || _phase.value != MpPhase.HOST_WAITING) return@launch
@@ -608,33 +636,36 @@ class MultiplayerController(private val appContext: Context) {
 
     /** 房主按每个客人的游戏座位生成脱敏快照，并沿其 TCP 连接座位广播。 */
     fun broadcastState(buildForSeat: (Int) -> String) {
-        val srv = server ?: return
+        if (server == null) return
         val guests = gameGuests
-        scope.launch(Dispatchers.IO) {
-            guests.forEach { g ->
-                srv.send(g.connectionSeat, Protocol.state(buildForSeat(g.seat)))
-            }
+        if (guests.isEmpty()) return
+        // 在主线程同步生成全部快照：引擎状态只在主线程读，而且这一批必须是同一时刻的状态。
+        guests.forEach { g ->
+            sendToGuest(g.connectionSeat, Protocol.state(buildForSeat(g.seat)))
         }
     }
 
     // ---------- 客人的上行动作 ----------
 
-    fun guestPlay(cardIndex: Int, color: String?): Boolean =
-        client?.send(Protocol.play(cardIndex, color)) ?: false
+    fun guestPlay(cardIndex: Int, color: String?, seq: Long): Boolean =
+        client?.send(Protocol.play(cardIndex, color, seq)) ?: false
 
-    fun guestDraw(): Boolean = client?.send(Protocol.draw()) ?: false
+    fun guestDraw(seq: Long): Boolean = client?.send(Protocol.draw(seq)) ?: false
 
-    fun guestPass(): Boolean = client?.send(Protocol.pass()) ?: false
+    fun guestPass(seq: Long): Boolean = client?.send(Protocol.pass(seq)) ?: false
 
     fun guestUno(targetSeat: Int): Boolean = client?.send(Protocol.uno(targetSeat)) ?: false
 
-    fun guestChallenge(accept: Boolean): Boolean = client?.send(Protocol.challenge(accept)) ?: false
+    fun guestChallenge(accept: Boolean, seq: Long): Boolean =
+        client?.send(Protocol.challenge(accept, seq)) ?: false
 
-    fun guestSwapTarget(targetSeat: Int): Boolean = client?.send(Protocol.swap(targetSeat)) ?: false
+    fun guestSwapTarget(targetSeat: Int, seq: Long): Boolean =
+        client?.send(Protocol.swap(targetSeat, seq)) ?: false
 
-    fun guestRoulette(color: String): Boolean = client?.send(Protocol.roulette(color)) ?: false
+    fun guestRoulette(color: String, seq: Long): Boolean =
+        client?.send(Protocol.roulette(color, seq)) ?: false
 
-    fun guestNextRound(): Boolean = client?.send(Protocol.nextRound()) ?: false
+    fun guestNextRound(seq: Long): Boolean = client?.send(Protocol.nextRound(seq)) ?: false
 
     // ---------- 退出 ----------
 

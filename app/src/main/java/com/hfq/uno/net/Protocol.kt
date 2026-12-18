@@ -10,6 +10,9 @@ import org.json.JSONObject
  * 房主 → 客人：welcome / room / start / state / kick / ping
  *
  * 座位由 TCP 连接绑定，客人动作不需要带自己的座位号。
+ * 动作都带 `seq`：客人看到的那份快照的序号。房主只接受「当前等待窗口」的
+ * 动作（seq >= 本回合广播序号），上一次状态里点出来的迟到动作直接丢弃。
+ * UNO 是异步中断，不带 seq。
  */
 object Protocol {
     const val TYPE_JOIN = "join"
@@ -36,29 +39,37 @@ object Protocol {
         .put("avatar", avatar)
         .line()
 
-    fun play(cardIndex: Int, color: String?): String = envelope(TYPE_PLAY)
+    fun play(cardIndex: Int, color: String?, seq: Long = 0L): String = envelope(TYPE_PLAY)
         .put("index", cardIndex)
+        .put("seq", seq)
         .also { if (color != null) it.put("color", color) }
         .line()
 
-    fun draw(): String = envelope(TYPE_DRAW).line()
+    fun draw(seq: Long = 0L): String = envelope(TYPE_DRAW).put("seq", seq).line()
 
-    fun pass(): String = envelope(TYPE_PASS).line()
+    fun pass(seq: Long = 0L): String = envelope(TYPE_PASS).put("seq", seq).line()
 
     /** target = 自己座位时表示自己喊 UNO；目标为别人时表示抢喊。 */
     fun uno(targetSeat: Int): String = envelope(TYPE_UNO).put("target", targetSeat).line()
 
-    fun challenge(accept: Boolean): String = envelope(TYPE_CHALLENGE)
+    fun challenge(accept: Boolean, seq: Long = 0L): String = envelope(TYPE_CHALLENGE)
         .put("accept", accept)
+        .put("seq", seq)
         .line()
 
     /** No Mercy：7 换牌目标。 */
-    fun swap(targetSeat: Int): String = envelope(TYPE_SWAP).put("target", targetSeat).line()
+    fun swap(targetSeat: Int, seq: Long = 0L): String = envelope(TYPE_SWAP)
+        .put("target", targetSeat)
+        .put("seq", seq)
+        .line()
 
     /** No Mercy：颜色轮盘选色。 */
-    fun roulette(color: String): String = envelope(TYPE_ROULETTE).put("color", color).line()
+    fun roulette(color: String, seq: Long = 0L): String = envelope(TYPE_ROULETTE)
+        .put("color", color)
+        .put("seq", seq)
+        .line()
 
-    fun nextRound(): String = envelope(TYPE_NEXT_ROUND).line()
+    fun nextRound(seq: Long = 0L): String = envelope(TYPE_NEXT_ROUND).put("seq", seq).line()
 
     fun welcome(seat: Int, room: JSONObject): String = envelope(TYPE_WELCOME)
         .put("seat", seat)

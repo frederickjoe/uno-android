@@ -1282,6 +1282,9 @@ class UnoEngine(
             .put("rouletteSeat", rouletteSeat)
             .put("rouletteSourceSeat", rouletteSourceSeat)
             .put("top", topCard?.toJson() ?: JSONObject())
+            // 上一张弃牌：客人播“飞向中央”的出牌动画时用它当桌面上的当前牌，
+            // 否则新顶牌要先藏起来（避免目的地提前出现同一张牌），桌面会出现空白。
+            .put("prevTop", discardPile.getOrNull(discardPile.size - 2)?.toJson() ?: JSONObject())
             .put("drawCount", drawCount)
             .put("discardCount", discardCount)
             .put("turnRemainingMs", turnRemainingMs)
