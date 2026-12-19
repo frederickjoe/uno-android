@@ -40,6 +40,13 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     private var animating = false
     private var flightJob: Job? = null
 
+    /**
+     * 挑战应答已经发出、还在等房主确认：期间锁住操作。
+     * 只要收到一份**更新的**快照就解除——哪怕这条上行被房主当成过期动作丢弃
+     * （`seq < actionSeq`）也不会播任何快照，不能让它把动作区一直锁成空白。
+     */
+    private var awaitingChallengeAck = false
+
     /** 最近一份快照的序号：上行动作带上它，房主用来丢弃上一状态里点出来的迟到动作。 */
     private var seenSeq = 0L
     private var unoBurstSeq = 0L
@@ -91,6 +98,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         flightJob?.cancel()
         flightJob = null
         animating = false
+        awaitingChallengeAck = false
         unoBurstSeq = 0L
         unoBurstSeat = -1
         unoBurstCatch = false
@@ -117,12 +125,17 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         if (ui.screen != Screen.GAME) return
         val obj = runCatching { JSONObject(snapshot) }.getOrNull() ?: return
         val parsed = gameUiFromSnapshot(obj, mySeat, multiplayer = true, guest = true)
-        seenSeq = obj.optLong("seq", seenSeq)
+        val snapshotSeq = obj.optLong("seq", seenSeq)
+        // 挑战应答发出后等房主确认：只要来了更新的快照就解除等待，
+        // 上行被房主当过期动作丢弃时不会再有别的东西来解锁。
+        if (awaitingChallengeAck && snapshotSeq > seenSeq) awaitingChallengeAck = false
+        seenSeq = snapshotSeq
         if (!display.isSameRound(parsed.roundNumber)) {
             // 新一局不重播上一局没播完的动画。
             flightJob?.cancel()
             flightJob = null
             animating = false
+            awaitingChallengeAck = false
         }
         val delta = display.ingest(parsed)
         if (!delta.sameRound && sessionLog.isNotEmpty()) sessionLog.addLast("")
@@ -219,6 +232,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         flightJob?.cancel()
         flightJob = null
         animating = false
+        awaitingChallengeAck = false
         display.reset()
         ui = display.ui
     }
@@ -257,12 +271,19 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     }
 
     fun respondChallenge(challengeIt: Boolean) {
-        if (animating) return
+        if (animating || awaitingChallengeAck) return
         // 先本地收起挑战弹窗，别挡住随后飞进来的罚抽牌，并临时锁住操作。
         display.updateBase { it.copy(challenge = null) }
+        awaitingChallengeAck = true
         animating = true
         render()
-        mp.guestChallenge(accept = !challengeIt, seq = seenSeq)
+        if (!mp.guestChallenge(accept = !challengeIt, seq = seenSeq)) {
+            // 发送失败（已断线）：立刻解锁，别让玩家对着没有按钮的牌桌干等。
+            awaitingChallengeAck = false
+            animating = false
+            render()
+            ui = ui.copy(toast = com.hfq.uno.i18n.tr(R.string.net_disconnected))
+        }
     }
 
     /** No Mercy：出 7 后选择换牌对象。上行动画期间也放行，合法性由房主校验。 */
