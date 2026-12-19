@@ -2,10 +2,8 @@ package com.hfq.uno.ui
 
 import com.hfq.uno.engine.UnoCard
 import com.hfq.uno.engine.UnoColor
+import com.hfq.uno.engine.UnoEngine
 import com.hfq.uno.engine.UnoEvent
-
-/** No Mercy 手牌达到这个数量即淘汰。 */
-private const val NO_MERCY_ELIMINATION_COUNT = 25
 
 /**
  * 房主（单机）和客人共用的牌桌显示合成：
@@ -63,10 +61,12 @@ class TableDisplay(var mySeat: Int = 0) {
     /** 队列里是否还有别的快照批次的飞牌；同一批多张摸牌/0 换牌不是掉队。 */
     fun hasQueuedBatchOtherThan(batchId: Long): Boolean = queue.any { it.batchId != batchId }
 
-    /** 清空全部动画与快照进度；新开一局/离开牌桌时调用。 */
-    fun reset(initial: GameUi = GameUi(), seat: Int = mySeat) {
-        mySeat = seat
-        queue.clear()
+    /**
+     * 清空投影临时态。新开一局、离开牌桌、整段动画播完都必须走这里，
+     * 新增 `heldX`/`pendingX` 字段只改这一处，避免三份清理清单漏字段。
+     */
+    private fun clearProjection(clearQueue: Boolean = false) {
+        if (clearQueue) queue.clear()
         pendingLands.clear()
         pendingMyDraws.clear()
         pendingSwaps.clear()
@@ -83,6 +83,12 @@ class TableDisplay(var mySeat: Int = 0) {
         heldDiscardAllCount = 0
         visualDeckCount = null
         currentFlights = emptyList()
+    }
+
+    /** 清空全部动画与快照进度；新开一局/离开牌桌时调用。 */
+    fun reset(initial: GameUi = GameUi(), seat: Int = mySeat) {
+        mySeat = seat
+        clearProjection(clearQueue = true)
         seenRound = -1
         seenEventTotal = 0
         base = initial
@@ -98,23 +104,7 @@ class TableDisplay(var mySeat: Int = 0) {
         val newEvents = parsed.rawEvents.takeLast(newCount.coerceAtMost(parsed.rawEvents.size))
         if (!sameRound) {
             // 新一局不重播上一局没播完的动画，避免牌数和牌堆显示错位。
-            queue.clear()
-            pendingLands.clear()
-            pendingMyDraws.clear()
-            pendingSwaps.clear()
-            heldMyHand = null
-            heldTurnSeat = null
-            heldTableText = null
-            heldOutSeats = null
-            heldRoundWins = null
-            heldDirection = null
-            heldCurrentColor = null
-            heldTopCard = null
-            hasHeldTop = false
-            heldDiscardAllSeat = null
-            heldDiscardAllCount = 0
-            visualDeckCount = null
-            currentFlights = emptyList()
+            clearProjection(clearQueue = true)
         }
         val previousDeck = ui.drawPileCount
         val previousBaseHand = base.myHand
@@ -299,22 +289,7 @@ class TableDisplay(var mySeat: Int = 0) {
 
     /** 队列全部播完后的收尾：清掉投影临时态，淘汰玩家的大手牌收走。 */
     fun finishPlayback() {
-        currentFlights = emptyList()
-        pendingLands.clear()
-        pendingMyDraws.clear()
-        pendingSwaps.clear()
-        heldMyHand = null
-        heldTurnSeat = null
-        heldTableText = null
-        heldOutSeats = null
-        heldRoundWins = null
-        heldDirection = null
-        heldCurrentColor = null
-        heldTopCard = null
-        hasHeldTop = false
-        heldDiscardAllSeat = null
-        heldDiscardAllCount = 0
-        visualDeckCount = null
+        clearProjection()
         if (base.players.firstOrNull { it.seat == mySeat }?.out == true) {
             base = base.copy(myHand = emptyList())
         }
@@ -445,7 +420,7 @@ fun renderTableDisplay(
                 val limit = if (p.seat == base.mySeat && base.outHand.isNotEmpty()) {
                     base.outHand.size
                 } else {
-                    NO_MERCY_ELIMINATION_COUNT
+                    UnoEngine.ELIMINATION_COUNT
                 }
                 (limit - pending).coerceAtLeast(0)
             }

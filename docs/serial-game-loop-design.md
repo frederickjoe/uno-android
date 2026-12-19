@@ -5,7 +5,7 @@
 >
 > 实施时相对本稿的偏差：
 > 1. 协议增加了 `seq`（快照序号 + 上行动作回显），用于丢弃上一状态里点出来的重复动作——`落账时校验`做不到区分同一座位下一回合的迟到动作。
-> 2. 快照增加了 `prevTop`（弃牌堆倒数第二张），客人播“飞向中央”的出牌动画时用它当桌面当前牌。
+> 2. 快照增加了 `prevTop`（弃牌堆倒数第二张），客人播“飞向中央”的出牌动画时用它当桌面当前牌。（后续 review 已删除：顶牌改由 `TableDisplay.heldTopCard` 按 PLAY 波次投影，协议不再下发 `prevTop`，`GameUi.previousTopCard` 一并移除。）
 > 3. 为在 JVM 里复用真房主做联调，`GameViewModel` 增加了 `clock` / `HostLink` / `scope` / `hostSeatIsBot` 四个注入点（生产全部用默认值）。
 > 4. `HostSimulatorTest` 改为直接 new 真 `GameViewModel` 当房主（座位 0 换机器人），不再手写一套房主循环。
 > 5. 客人端飞牌协程改用 `CoroutineStart.LAZY` + `flightJob?.isActive`（`Dispatchers.Main.immediate` 会让协程体在 `launch` 返回前同步跑完，旧写法会把一个已完成的 Job 留在字段里，播放永久停摆）。

@@ -56,7 +56,6 @@ class TableDisplayTest {
         // 快照已经是最终态：出牌只移除一次，不能像旧 applyVisualPlay 那样再扣一次。
         assertEquals(listOf(kept), display.ui.myHand)
         assertEquals(1, display.ui.players.first { it.seat == 0 }.cardCount)
-        assertEquals(oldTop, display.ui.previousTopCard)
         // 飞牌还在空中：桌面顶牌保持旧牌，落地瞬间才换成打出的牌。
         assertEquals(oldTop, display.ui.topCard)
         // 快照里 currentSeat 已经切到下一位（1），但出牌飞行完成前高亮框仍留在座位 0。
@@ -500,9 +499,9 @@ class TableDisplayTest {
         assertTrue(e.playCard(0, 0).ok)
         val parsed = snapshotUi(e)
         assertEquals(1, parsed.players.first { it.seat == 0 }.cardCount)
-        // 引擎会把同色副牌压在弃同色牌下面，所以快照 prevTop 是被弃掉的副牌而不是原顶牌；
-        // 顶牌投影不能读 prevTop，必须保留动画前桌面顶牌。
-        assertEquals(matched2, parsed.previousTopCard)
+        // 快照 top 已经是这次打出的功能牌（下面压着被弃掉的同色副牌），
+        // 但顶牌投影不能跟着快照提前换，必须保留动画前桌面顶牌。
+        assertEquals(discardAll, parsed.topCard)
         val delta = display.ingest(parsed)
         assertEquals(1, delta.flights.count { it.kind == FlightKind.PLAY })
         display.render(false)
@@ -559,7 +558,7 @@ class TableDisplayTest {
         assertEquals(listOf(red5, blue5), display.ui.myHand)
         assertEquals(2, display.ui.players.first { it.seat == 0 }.cardCount)
         assertEquals(3, display.ui.players.first { it.seat == 3 }.cardCount)
-        assertEquals(oldTop, display.ui.previousTopCard)
+        assertEquals(oldTop, display.ui.topCard)
 
         // 第一波：0 牌飞向牌桌。
         val playWave = display.nextWave()

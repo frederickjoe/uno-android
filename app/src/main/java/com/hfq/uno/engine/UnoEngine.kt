@@ -321,6 +321,11 @@ class UnoEngine(
     val config: UnoConfig,
     seed: Long = System.nanoTime(),
 ) {
+    companion object {
+        /** No Mercy：手牌达到这个数量立即淘汰。UI 投影也读这个常量。 */
+        const val ELIMINATION_COUNT = 25
+    }
+
     val players: MutableList<UnoPlayer> = mutableListOf()
     val drawPile: MutableList<UnoCard> = mutableListOf()
     val discardPile: MutableList<UnoCard> = mutableListOf()
@@ -822,7 +827,7 @@ class UnoEngine(
             p.hand += card
             revealedCount++
             // 每翻出一张就检查是否到 25 张，到了立刻停止继续翻牌。
-            if (noMercy && p.hand.size >= 25) break
+            if (noMercy && p.hand.size >= ELIMINATION_COUNT) break
             // 万能牌不算翻到目标颜色。
             if (!card.isWild && card.color == color) break
         }
@@ -1148,7 +1153,7 @@ class UnoEngine(
         for (i in 0 until count) {
             drawOne(p) ?: break
             drawn++
-            if (noMercy && p.hand.size >= 25) {
+            if (noMercy && p.hand.size >= ELIMINATION_COUNT) {
                 atLimit = true
                 break
             }
@@ -1164,7 +1169,7 @@ class UnoEngine(
     private fun checkMercy(seat: Int): Boolean {
         if (!noMercy) return false
         val p = players.getOrNull(seat) ?: return false
-        if (p.out || p.hand.size < 25) return false
+        if (p.out || p.hand.size < ELIMINATION_COUNT) return false
         p.out = true
         p.outHand = p.hand.toList()
         setAsidePile += p.hand
@@ -1282,9 +1287,6 @@ class UnoEngine(
             .put("rouletteSeat", rouletteSeat)
             .put("rouletteSourceSeat", rouletteSourceSeat)
             .put("top", topCard?.toJson() ?: JSONObject())
-            // 上一张弃牌：客人播“飞向中央”的出牌动画时用它当桌面上的当前牌，
-            // 否则新顶牌要先藏起来（避免目的地提前出现同一张牌），桌面会出现空白。
-            .put("prevTop", discardPile.getOrNull(discardPile.size - 2)?.toJson() ?: JSONObject())
             .put("drawCount", drawCount)
             .put("discardCount", discardCount)
             .put("turnRemainingMs", turnRemainingMs)

@@ -95,8 +95,6 @@ data class GameUi(
     /** No Mercy 淘汰时被扣下的整手牌；只给本人，用于摸牌动画期间补齐大手牌。 */
     val outHand: List<UnoCard> = emptyList(),
     val topCard: UnoCard? = null,
-    /** 顶牌下面那张弃牌：客人播出牌动画时当桌面当前牌，避免新顶牌先藏起来后桌面空白。 */
-    val previousTopCard: UnoCard? = null,
     val currentColor: UnoColor = UnoColor.RED,
     val currentSeat: Int = 0,
     val direction: Int = 1,
@@ -228,8 +226,6 @@ fun gameUiFromSnapshot(
     }
     val challengeObj = obj.optJSONObject("challenge")
     val top = (obj.optJSONObject("top") ?: JSONObject()).takeIf { it.has("t") }?.let(UnoCard::fromJson)
-    val previousTop = (obj.optJSONObject("prevTop") ?: JSONObject())
-        .takeIf { it.has("t") }?.let(UnoCard::fromJson)
     val currentColor = UnoColor.fromName(obj.optString("currentColor"))
     val pendingDraw = obj.optInt("pendingDraw", 0)
     val pendingDrawValue = obj.optInt("pendingDrawValue", 0)
@@ -288,7 +284,6 @@ fun gameUiFromSnapshot(
         myHand = myHand,
         outHand = outHand,
         topCard = top,
-        previousTopCard = previousTop,
         currentColor = currentColor,
         currentSeat = currentSeat,
         direction = obj.optInt("direction", 1),

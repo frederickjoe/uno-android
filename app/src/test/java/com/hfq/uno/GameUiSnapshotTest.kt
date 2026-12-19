@@ -44,22 +44,18 @@ class GameUiSnapshotTest {
     }
 
     @Test
-    fun snapshotCarriesPreviousTopForGuestPlayAnimation() {
-        // 开局只有一张弃牌，下面没有牌，prevTop 为空不影响正常显示。
-        val fresh = UnoEngine(UnoConfig(playerCount = 3), seed = 20L)
-        fresh.startRound()
-        assertEquals(null, gameUiFromSnapshot(fresh.snapshot(1), mySeat = 1).previousTopCard)
-
-        // 打出一张万能牌后，快照必须带上打之前的顶牌（客人播飞牌时桌面用它）。
+    fun snapshotOnlyCarriesCurrentTopAndNoLegacyPrevTop() {
+        // 顶牌由 TableDisplay 按 PLAY 波次投影，协议不再下发 prevTop。
+        // 别再往回加：客人端排队时 prevTop 会提前变成正在飞的那张牌，桌面顶牌会跳变。
         val e = UnoEngine(UnoConfig(playerCount = 3), seed = 21L)
         e.startRound()
         val seat = e.currentSeat
         assertTrue(e.debugGiveWildCards(seat))
-        val before = e.topCard
         val index = e.playableIndices(seat).first { e.players[seat].hand[it].isWild }
         assertTrue(e.playCard(seat, index, UnoColor.RED).ok)
-        val ui = gameUiFromSnapshot(e.snapshot(seat), mySeat = seat, multiplayer = true, guest = true)
-        assertEquals(before, ui.previousTopCard)
+        val obj = e.snapshot(seat)
+        assertFalse(obj.has("prevTop"))
+        val ui = gameUiFromSnapshot(obj, mySeat = seat, multiplayer = true, guest = true)
         assertEquals(e.topCard, ui.topCard)
     }
 
